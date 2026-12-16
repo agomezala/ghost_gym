@@ -1150,7 +1150,7 @@ export default function App() {
                     {workout
                       ? exercise.name
                       : page === 3
-                        ? "Rutina"
+                        ? "Plan"
                         : "Progreso"}
                   </Text>
                 )}
@@ -2094,7 +2094,7 @@ export default function App() {
               <Glass>
                 {[
                   { Icon: House, id: 0, label: "Hoy" },
-                  { Icon: ClipboardList, id: 3, label: "Rutina" },
+                  { Icon: ClipboardList, id: 3, label: "Plan" },
                   { Icon: ChartNoAxesColumn, id: 2, label: "Progreso" },
                 ].map(({ Icon, id, label }) => (
                   <Pressable
