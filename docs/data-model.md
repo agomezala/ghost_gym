@@ -60,3 +60,9 @@ Ejemplo de Push. Press inclinado puede tener una primera serie de 5–8 reps, RI
 Para una sesión finalizada, el cierre guarda si está completa o parcial. Completa significa que se registraron todos los objetivos de trabajo, top set y back-off. Los adaptadores de almacenamiento validarán los datos al leer y escribir. Ciclos, catálogo ampliado y metadatos de sincronización siguen descritos en el modelo lógico. El editor guarda rutinas y sus versiones localmente. Hoy y Entrenamiento todavía usan el plan de ejemplo. Para conectarlos con el editor, se migrará el registro por posición a identificadores de serie.
 
 Repetir un entrenamiento crea una sesión nueva con un identificador propio. Las dos sesiones quedan en el historial y la adherencia cuenta esa previsión como máximo una vez.
+
+## Planificación local
+
+Un ciclo tiene una fecha de inicio, una duración en semanas y una asignación por día de la semana. Cada asignación referencia una versión de rutina. Los días sin asignación son de descanso. La primera semana abarca los siete días a partir del inicio. Si el ciclo empieza un miércoles, su primer lunes cae cinco días después.
+
+La versión de rutina conserva la plantilla de progresión. El editor usa sus valores iniciales al añadir ejercicios y permite ajustarlos. La vista del ciclo calcula los objetivos ondulantes de cada semana a partir de la versión asignada. La doble progresión fija el objetivo inicial. La recomendación de subir peso requerirá series registradas en sesiones vinculadas al ciclo.

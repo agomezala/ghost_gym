@@ -1,13 +1,25 @@
+import Cycles from "./Cycles";
+import { progressionTemplates } from "./src/domain/planning";
 import ExerciseVault from "./ExerciseVault";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { ChevronRight, Dumbbell, Plus } from "lucide-react-native";
-import type { Exercise, Routine, RoutineExercise } from "./src/domain/training";
+import type {
+  Exercise,
+  ProgressionTemplate,
+  Routine,
+  RoutineExercise,
+  TrainingCycle,
+} from "./src/domain/training";
 import { read, write } from "./sessionStore";
 
 const storageKey = "gym-ghost:routines:v1";
 const teal = "#006c63";
-type Library = { routines: Routine[]; exercises: Exercise[] };
+type Library = {
+  routines: Routine[];
+  exercises: Exercise[];
+  cycles: TrainingCycle[];
+};
 type Fields = {
   name: string;
   count: string;
@@ -31,19 +43,23 @@ const latest = (routine: Routine) =>
   routine.versions[routine.versions.length - 1];
 
 export default function Routines() {
-  const [section, selectSection] = useState<"Ejercicios" | "Rutinas">(
-    "Ejercicios",
-  );
+  const [section, selectSection] = useState<
+    "Ejercicios" | "Rutinas" | "Ciclos"
+  >("Ejercicios");
   const [library, setLibrary] = useState<Library>(() => {
     try {
       const stored = read(storageKey);
-      if (stored) return JSON.parse(stored);
+      if (stored) return { cycles: [], ...JSON.parse(stored) };
     } catch {}
-    return { routines: [], exercises: [] };
+    return { routines: [], exercises: [], cycles: [] };
   });
   const [mode, setMode] = useState<"list" | "editor">("list");
   const [routineId, setRoutineId] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [progression, setProgression] = useState<ProgressionTemplate>("manual");
+  const template =
+    progressionTemplates.find((item) => item.id === progression) ??
+    progressionTemplates[0];
   const [rows, setRows] = useState<RoutineExercise[]>([]);
   const [catalog, setCatalog] = useState<Exercise[]>(library.exercises);
   const [form, setForm] = useState<Fields | null>(null);
@@ -55,6 +71,7 @@ export default function Routines() {
   function open(item?: Routine) {
     setRoutineId(item?.id ?? null);
     setName(item ? latest(item).name : "");
+    setProgression(item ? (latest(item).progression ?? "manual") : "manual");
     setRows(item ? [...latest(item).exercises] : []);
     setCatalog(library.exercises);
     setForm(null);
@@ -148,11 +165,13 @@ export default function Routines() {
           number: versions.length + 1,
           createdAt: new Date().toISOString(),
           name: name.trim(),
+          progression,
           exercises: rows,
         },
       ],
     };
     const next: Library = {
+      ...library,
       exercises: catalog,
       routines: routine
         ? library.routines.map((item) =>
@@ -183,7 +202,7 @@ export default function Routines() {
         },
       ]}
     >
-      {(["Ejercicios", "Rutinas"] as const).map((tab) => (
+      {(["Ejercicios", "Rutinas", "Ciclos"] as const).map((tab) => (
         <Pressable
           key={tab}
           accessibilityRole="button"
@@ -205,6 +224,27 @@ export default function Routines() {
       ))}
     </View>
   );
+  if (section === "Ciclos")
+    return (
+      <View>
+        {tabs}
+        <Cycles
+          cycles={library.cycles}
+          routines={library.routines}
+          exercises={library.exercises}
+          onSave={(cycle) => {
+            const next = { ...library, cycles: [...library.cycles, cycle] };
+            try {
+              write(JSON.stringify(next), storageKey);
+              setLibrary(next);
+              return true;
+            } catch {
+              return false;
+            }
+          }}
+        />
+      </View>
+    );
   if (section === "Ejercicios")
     return (
       <View>
@@ -330,6 +370,28 @@ export default function Routines() {
       )}
       <View style={styles.card}>
         <Field label="Nombre de la rutina" value={name} onChange={setName} />
+        <Text style={styles.heading}>Progresión</Text>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+          {progressionTemplates.map((item) => (
+            <Pressable
+              key={item.id}
+              accessibilityRole="button"
+              accessibilityState={{ selected: item.id === progression }}
+              onPress={() => setProgression(item.id)}
+              style={{
+                minHeight: 40,
+                justifyContent: "center",
+                paddingHorizontal: 9,
+                borderRadius: 17,
+                backgroundColor:
+                  item.id === progression ? "#d4f3ec" : "#edf1f3",
+              }}
+            >
+              <Text style={styles.controlText}>{item.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <Text style={styles.secondary}>{template.summary}</Text>
       </View>
       {rows.map((row) => (
         <Pressable
@@ -420,7 +482,13 @@ export default function Routines() {
           onPress={() => {
             setEditing(null);
             setError("");
-            setForm(empty);
+            setForm({
+              ...empty,
+              count: template.count,
+              min: template.min,
+              max: template.max,
+              rir: template.rir,
+            });
           }}
         />
       )}

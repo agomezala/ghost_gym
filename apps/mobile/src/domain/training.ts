@@ -49,10 +49,27 @@ export interface Routine {
   readonly versions: readonly RoutineVersion[];
 }
 
+export type ProgressionTemplate = "manual" | "double" | "undulating";
+
+export interface TrainingCycle {
+  readonly id: EntityId;
+  readonly name: string;
+  readonly startsOn: LocalDate;
+  readonly weeks: number;
+  readonly days: readonly CycleDay[];
+}
+
+export interface CycleDay {
+  readonly weekday: number; // Monday = 0.
+  readonly routineId: EntityId;
+  readonly routineVersionId: EntityId;
+}
+
 export interface RoutineVersion {
   readonly id: EntityId;
   readonly number: number;
   readonly createdAt: Instant;
+  readonly progression?: ProgressionTemplate;
   readonly name: string;
   readonly exercises: readonly RoutineExercise[];
 }
