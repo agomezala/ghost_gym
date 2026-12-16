@@ -439,7 +439,7 @@ function ExerciseChart({
 }
 
 const timestamp = Date.now;
-type Sheet = "menu" | "finish" | "discard" | "reset" | null;
+type Sheet = "start" | "menu" | "finish" | "discard" | "reset" | null;
 function initialSession(routine: DisplayRoutine) {
   return {
     start: 0,
@@ -485,6 +485,7 @@ export default function App() {
       ? initialSession(routine)
       : restore(routine, sessionKey),
   );
+  const [startExercise, setStartExercise] = useState(0);
   const [sheet, open] = useState<Sheet>(null),
     [error, fail] = useState(false);
   const [actual, setActual] = useState(initial.actual);
@@ -605,6 +606,14 @@ export default function App() {
   );
   const clock =
     Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  function requestWorkout(i: number) {
+    if (start || finish) {
+      resume(i);
+      return;
+    }
+    setStartExercise(i);
+    open("start");
+  }
   function resume(i: number) {
     if (finish) {
       choose(i);
@@ -946,15 +955,38 @@ export default function App() {
                   <Text
                     style={[s.bold, { textAlign: "center", marginBottom: 14 }]}
                   >
-                    {sheet === "menu"
-                      ? routineName + " · " + clock
-                      : sheet === "finish"
-                        ? "Finalizar entrenamiento"
-                        : sheet === "reset"
-                          ? "¿Repetir el entrenamiento?"
-                          : "¿Descartar entrenamiento?"}
+                    {sheet === "start"
+                      ? "¿Iniciar entrenamiento?"
+                      : sheet === "menu"
+                        ? routineName + " · " + clock
+                        : sheet === "finish"
+                          ? "Finalizar entrenamiento"
+                          : sheet === "reset"
+                            ? "¿Repetir el entrenamiento?"
+                            : "¿Descartar entrenamiento?"}
                   </Text>
-                  {sheet === "menu" ? (
+                  {sheet === "start" ? (
+                    <>
+                      <Text
+                        style={[
+                          s.small,
+                          { textAlign: "center", marginBottom: 16 },
+                        ]}
+                      >
+                        {routineName} · {routine[startExercise]?.name}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => resume(startExercise)}
+                        style={s.button}
+                      >
+                        <Play size={17} color="white" fill="white" />
+                        <Text style={[s.bold, { color: "white" }]}>
+                          Iniciar sesión
+                        </Text>
+                      </Pressable>
+                    </>
+                  ) : sheet === "menu" ? (
                     <>
                       {[
                         {
@@ -1444,7 +1476,7 @@ export default function App() {
                         !finish && (
                           <Pressable
                             accessibilityRole="button"
-                            onPress={() => resume(resumeIndex)}
+                            onPress={() => requestWorkout(resumeIndex)}
                             style={[
                               s.row,
                               {
@@ -1560,7 +1592,7 @@ export default function App() {
                                     : "Empezar aquí"
                             }
                             onPress={() => {
-                              resume(i);
+                              requestWorkout(i);
                             }}
                             key={item.name}
                             style={[
