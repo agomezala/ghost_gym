@@ -2,6 +2,7 @@ import { read } from "./sessionStore";
 import { targetForWeek, workoutsForWeek } from "./src/domain/planning";
 import type {
   Exercise,
+  MuscleGroup,
   Routine,
   SetTarget,
   TrainingCycle,
@@ -24,6 +25,7 @@ export type LoggedPerformance = {
 export type ScheduledExercise = {
   id?: string;
   exerciseId?: string;
+  primaryMuscle?: MuscleGroup;
   name: string;
   targets: SetTarget[];
   restSeconds: number | null;
@@ -37,6 +39,7 @@ export type ScheduledWorkout = {
 export type WorkoutHistoryRecord = {
   start?: number;
   finish?: number;
+  complete?: boolean;
   log?: number[][];
   actual?: Record<number, { kg: string; rir: string }>[];
   snapshot?: ScheduledWorkout | null;
@@ -61,9 +64,13 @@ export function readAgenda() {
   } catch {
     library = {};
   }
-  const dates = buildSchedule(library);
-  for (const { date, day } of library.retainedWorkouts ?? [])
+  const workouts = new Map<string, RetainedWorkout>();
+  const dates = buildSchedule(library, workouts);
+  for (const entry of library.retainedWorkouts ?? []) {
+    const { date, day } = entry;
     dates.set(date, day);
+    if (day.workout) workouts.set(day.workout.id, entry);
+  }
   const cycles = new Map(
     (library.cycles ?? []).map((cycle) => [cycle.id, cycle]),
   );
@@ -73,6 +80,8 @@ export function readAgenda() {
   return {
     cycles: [...cycles.values()],
     dates,
+    workouts: [...workouts.values()],
+    exercises: library.exercises ?? [],
     usesPlanning: !!library.planningInitialized || cycles.size > 0,
   };
 }
@@ -96,7 +105,10 @@ export function retainRecordedWorkouts(
   return [...retained.values()];
 }
 
-function buildSchedule(library: Library) {
+function buildSchedule(
+  library: Library,
+  workouts?: Map<string, RetainedWorkout>,
+) {
   const cycles = (library.cycles ?? [])
     .slice()
     .sort((a, b) => a.startsOn.localeCompare(b.startsOn));
@@ -120,7 +132,7 @@ function buildSchedule(library: Library) {
           (version.progression === "undulating"
             ? { kind: "undulating", heavyWeekIncreasePercent: 0 }
             : { kind: "manual" });
-        dates.set(workout.localDate, {
+        const day: CalendarDay = {
           cycle,
           week,
           workout: {
@@ -129,6 +141,9 @@ function buildSchedule(library: Library) {
             exercises: version.exercises.map((row) => ({
               id: row.id,
               exerciseId: row.exerciseId,
+              primaryMuscle: library.exercises?.find(
+                (item) => item.id === row.exerciseId,
+              )?.primaryMuscle,
               name:
                 library.exercises?.find((item) => item.id === row.exerciseId)
                   ?.name ?? "Ejercicio",
@@ -138,7 +153,9 @@ function buildSchedule(library: Library) {
               ),
             })),
           },
-        });
+        };
+        dates.set(workout.localDate, day);
+        workouts?.set(workout.id, { date: workout.localDate, day });
       }
     }
   }

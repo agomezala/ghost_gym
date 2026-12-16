@@ -1,3 +1,4 @@
+import ProgressOverview from "./ProgressOverview";
 import { suggestDoubleProgression } from "./src/domain/planning";
 import {
   asPerformance,
@@ -293,152 +294,6 @@ const groups: Record<string, MetricItem[]> = {
     { name: "Elevación de gemelos", kg: 45, ghost: [15, 14, 12] },
   ],
 };
-function Evolution({ log }: { log: number[][] }) {
-  const [group, selectGroup] = useState("Push");
-  const [strength, toggle] = useState(false);
-  return (
-    <>
-      <Text style={[s.tag, { marginTop: 24, marginBottom: 10 }]}>
-        EVOLUCIÓN POR RUTINA
-      </Text>
-      <View
-        style={[
-          s.row,
-          {
-            backgroundColor: "#e3e7ed",
-            padding: 4,
-            borderRadius: 14,
-            marginBottom: 10,
-          },
-        ]}
-      >
-        {Object.keys(groups).map((name) => (
-          <Pressable
-            key={name}
-            accessibilityRole="button"
-            accessibilityState={{ selected: group === name }}
-            onPress={() => selectGroup(name)}
-            style={{
-              flex: 1,
-              paddingVertical: 11,
-              borderRadius: 11,
-              backgroundColor: group === name ? "white" : "transparent",
-            }}
-          >
-            <Text
-              style={[
-                s.bold,
-                { textAlign: "center", color: group === name ? mint : muted },
-              ]}
-            >
-              {name}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-      <View
-        style={[
-          s.row,
-          { backgroundColor: "#eef0f4", borderRadius: 12, padding: 3 },
-        ]}
-      >
-        {["Repeticiones", "e1RM"].map((label, i) => (
-          <Pressable
-            key={label}
-            accessibilityRole="button"
-            accessibilityState={{ selected: strength === !!i }}
-            onPress={() => toggle(!!i)}
-            style={{
-              flex: 1,
-              paddingVertical: 9,
-              borderRadius: 10,
-              backgroundColor: strength === !!i ? "white" : "transparent",
-            }}
-          >
-            <Text style={[s.small, { textAlign: "center", fontWeight: "600" }]}>
-              {label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-
-      {groups[group].map((item, i) => (
-        <ExerciseChart
-          key={item.name}
-          item={item}
-          strength={strength}
-          sets={group === "Push" ? log[i] : []}
-        />
-      ))}
-    </>
-  );
-}
-function ExerciseChart({
-  item,
-  strength,
-  sets,
-}: {
-  item: MetricItem;
-  strength: boolean;
-  sets: number[];
-}) {
-  const history = [
-    item.ghost.map((r) => r - 1),
-    item.ghost,
-    sets.length === 3 ? sets : null,
-  ];
-  const values = history.map((row) =>
-    row
-      ? strength
-        ? Math.round(item.kg * (1 + Math.max(...row) / 30) * 10) / 10
-        : sum(row)
-      : null,
-  );
-  const recorded = values.filter((x): x is number => x !== null);
-  const delta = recorded[recorded.length - 1] - recorded[0];
-  const unit = strength ? "kg" : "rep.";
-  return (
-    <View style={s.card}>
-      <Text style={s.bold}>{item.name}</Text>
-      <View style={[s.row, { marginVertical: 16, alignItems: "flex-end" }]}>
-        {values.map((v, i) => (
-          <View key={i} style={{ flex: 1, alignItems: "center", gap: 6 }}>
-            <Text style={s.bold}>{v === null ? "—" : format(v)}</Text>
-            <View
-              style={{
-                width: "55%",
-                height: v === null ? 3 : (80 * v) / Math.max(...recorded),
-                borderRadius: 8,
-                backgroundColor:
-                  v === null
-                    ? "#e6e9ed"
-                    : i === recorded.length - 1
-                      ? mint
-                      : "#a5dfd6",
-              }}
-            />
-            <Text style={s.previous}>Sem. {i + 1}</Text>
-          </View>
-        ))}
-      </View>
-      <Text style={[s.bold, { color: delta < 0 ? muted : mint }]}>
-        {delta > 0 ? "+" : ""}
-        {format(delta)} {unit} desde la semana 1
-      </Text>
-      <Text style={[s.small, { marginTop: 6 }]}>
-        {strength
-          ? "Máximo estimado a una repetición"
-          : `Total de las 3 series con ${format(item.kg)} kg`}
-      </Text>
-      {values[2] === null && (
-        <Text style={[s.previous, { marginTop: 8 }]}>
-          Semana 3 pendiente · {sets.length}/3 series
-        </Text>
-      )}
-    </View>
-  );
-}
-
 const timestamp = Date.now;
 type Sheet = "start" | "menu" | "finish" | "discard" | "reset" | null;
 function initialSession(routine: DisplayRoutine) {
@@ -735,9 +590,6 @@ export default function App() {
   }, [running, paused]);
   const weeks = 6,
     week = 3;
-  const days = ["Push", "Pull", "Legs"];
-  const planned = weeks * days.length;
-  const count = (week - 1) * days.length + Number(complete && !!finish);
   const workout = page === 1;
   const [dateWidth, setDateWidth] = useState(0);
   const [dateSlide] = useState(() => new Animated.Value(0));
@@ -1275,15 +1127,11 @@ export default function App() {
                   )}
                   {!workout && (
                     <Text style={s.small}>
-                      {page === 2
+                      {page === 0
                         ? plannedMode
-                          ? ""
-                          : "Datos de ejemplo"
-                        : page === 0
-                          ? plannedMode
-                            ? (plannedDay?.cycle.name ?? "")
-                            : "Ciclo 2 · PPL"
-                          : ""}
+                          ? (plannedDay?.cycle.name ?? "")
+                          : "Ciclo 2 · PPL"
+                        : ""}
                     </Text>
                   )}
                 </View>
@@ -1740,29 +1588,6 @@ export default function App() {
                 </>
               )}
               {page === 3 && <Routines />}
-              {page === 2 && plannedMode && (
-                <View style={s.card}>
-                  <Text style={s.tag}>CICLOS GUARDADOS</Text>
-                  {agenda.cycles.map((cycle) => {
-                    const workouts = [...agenda.dates.entries()].filter(
-                      ([, day]) => day.workout && day.cycle.id === cycle.id,
-                    );
-                    const completed = workouts.filter(
-                      ([key]) =>
-                        dayInfo(new Date(key + "T12:00:00"))?.status ===
-                        "complete",
-                    ).length;
-                    return (
-                      <View key={cycle.id} style={{ paddingVertical: 8 }}>
-                        <Text style={s.bold}>{cycle.name}</Text>
-                        <Text style={s.small}>
-                          {completed} de {workouts.length} sesiones completadas
-                        </Text>
-                      </View>
-                    );
-                  })}
-                </View>
-              )}
               {page === 2 && suggestions.length > 0 && (
                 <View style={s.card}>
                   <Text style={s.tag}>DOBLE PROGRESIÓN</Text>
@@ -1802,68 +1627,20 @@ export default function App() {
                   ))}
                 </View>
               )}
-              {page === 2 && !plannedMode && (
-                <>
-                  <LinearGradient
-                    colors={["#cbf3ea", "#e2f1fa", "#e6dffa"]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={s.card}
-                  >
-                    <Text style={s.tag}>CICLO ACTIVO</Text>
-                    <Text style={[s.title, { fontSize: 28, marginTop: 6 }]}>
-                      Ciclo 2 · PPL
-                    </Text>
-                    <Text style={s.small}>
-                      Push · Pull · Legs  ·  3 días por semana
-                    </Text>
-                    <View style={[s.row, { marginTop: 22 }]}>
-                      <Text style={s.bold}>
-                        Semana {week} de {weeks}
-                      </Text>
-                      <Text style={s.small}>
-                        {Math.round((count / planned) * 100)} %
-                      </Text>
-                    </View>
-                    <View style={[s.row, { marginVertical: 12 }]}>
-                      {Array.from({ length: weeks }, (_, i) => (
-                        <View
-                          key={i}
-                          style={{
-                            flex: 1,
-                            borderRadius: 6,
-                            height: 8,
-                            overflow: "hidden",
-                            backgroundColor: "#18263d18",
-                          }}
-                        >
-                          <View
-                            style={{
-                              backgroundColor: mint,
-                              height: 8,
-                              width: `${Math.min(100, Math.max(0, ((count - i * days.length) * 100) / days.length))}%`,
-                            }}
-                          />
-                        </View>
-                      ))}
-                    </View>
-                    <Text style={s.small}>
-                      {count} de {planned} sesiones completadas
-                    </Text>
-                  </LinearGradient>
-                  {!!finish && (
-                    <View style={s.card}>
-                      <Text style={s.bold}>
-                        Push · {complete ? "Completada" : "Parcial"}
-                      </Text>
-                      <Text style={s.small}>
-                        {clock} · {logged}/{target} series · {wins} Ghost
-                        superados · {prs} PR
-                      </Text>
-                    </View>
-                  )}
-                  <Evolution log={log} />
-                </>
+              {page === 2 && (
+                <ProgressOverview
+                  workouts={agenda.workouts}
+                  catalog={agenda.exercises}
+                  today={today}
+                  currentRecord={
+                    scheduled && finish
+                      ? {
+                          workoutId: scheduled.id,
+                          record: { finish, complete, log, actual, snapshot },
+                        }
+                      : undefined
+                  }
+                />
               )}
               {workout && (
                 <>
