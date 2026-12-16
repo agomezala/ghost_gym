@@ -184,7 +184,7 @@ export default function ExerciseVault({
           </Text>
           <Text style={styles.subtle}>Nombre</Text>
           <TextInput
-            accessibilityLabel="Nombre del ejercicio del Vault"
+            accessibilityLabel="Nombre del ejercicio"
             placeholder="Press inclinado"
             placeholderTextColor="#626c7c"
             value={draft.name}

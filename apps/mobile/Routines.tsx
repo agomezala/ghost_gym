@@ -31,7 +31,7 @@ const latest = (routine: Routine) =>
   routine.versions[routine.versions.length - 1];
 
 export default function Routines() {
-  const [section, selectSection] = useState<"Vault" | "Rutinas">("Vault");
+  const [section, selectSection] = useState<"Ejercicios" | "Rutinas">("Ejercicios");
   const [library, setLibrary] = useState<Library>(() => {
     try {
       const stored = read(storageKey);
@@ -179,7 +179,7 @@ export default function Routines() {
         },
       ]}
     >
-      {(["Vault", "Rutinas"] as const).map((tab) => (
+      {(["Ejercicios", "Rutinas"] as const).map((tab) => (
         <Pressable
           key={tab}
           accessibilityRole="button"
@@ -201,7 +201,7 @@ export default function Routines() {
       ))}
     </View>
   );
-  if (section === "Vault")
+  if (section === "Ejercicios")
     return (
       <View>
         {tabs}
