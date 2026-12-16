@@ -1,3 +1,4 @@
+import { createPplPreset } from "./src/domain/pplPreset";
 import Cycles from "./Cycles";
 import { progressionTemplates } from "./src/domain/planning";
 import ExerciseVault from "./ExerciseVault";
@@ -19,6 +20,7 @@ type Library = {
   routines: Routine[];
   exercises: Exercise[];
   cycles: TrainingCycle[];
+  importedPpl?: boolean;
 };
 type Fields = {
   name: string;
@@ -131,12 +133,21 @@ export default function Routines() {
       id: sameExercise ? previous.id : id(),
       exerciseId: exercise.id,
       restSeconds: previous?.restSeconds ?? null,
+      maxSets:
+        previous?.maxSets && count <= previous.maxSets
+          ? previous.maxSets
+          : undefined,
+      alternatives: sameExercise ? previous.alternatives : undefined,
       sets: Array.from({ length: count }, (_, index) => ({
         id: (sameExercise && previous.sets[index]?.id) || id(),
         kind: "working",
         minReps: min,
         maxReps: max,
         rir,
+        maxRir:
+          sameExercise && rir === previous.sets[0].rir
+            ? previous.sets[0].maxRir
+            : undefined,
         weightGrams: kg === null ? null : Math.round(kg * 1000),
       })),
     };
@@ -166,6 +177,8 @@ export default function Routines() {
           createdAt: new Date().toISOString(),
           name: name.trim(),
           progression,
+          optional: versions.at(-1)?.optional,
+          guidance: versions.at(-1)?.guidance,
           exercises: rows,
         },
       ],
@@ -187,6 +200,29 @@ export default function Routines() {
       setError(
         "No se pudo guardar en este dispositivo. Los cambios siguen abiertos.",
       );
+    }
+  }
+
+  function importPpl() {
+    if (library.importedPpl) return;
+    const preset = createPplPreset(
+      library.exercises,
+      id,
+      new Date().toISOString(),
+    );
+    const next = {
+      ...library,
+      importedPpl: true,
+      exercises: preset.exercises,
+      routines: [...library.routines, ...preset.routines],
+    };
+    try {
+      write(JSON.stringify(next), storageKey);
+      setLibrary(next);
+      setCatalog(next.exercises);
+      setError("");
+    } catch {
+      setError("No se pudo guardar la plantilla en este dispositivo.");
     }
   }
 
@@ -308,6 +344,22 @@ export default function Routines() {
             <Plus size={19} color="white" />
             <Text style={styles.primaryText}>Nueva rutina</Text>
           </Pressable>
+          {!library.importedPpl && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={importPpl}
+              style={[styles.card, styles.row]}
+            >
+              <View style={styles.grow}>
+                <Text style={styles.heading}>Añadir plantilla PPL</Text>
+                <Text style={styles.secondary}>
+                  Push, Pull, Legs y un día opcional de hombros y brazos.
+                </Text>
+              </View>
+              <Plus size={19} color={teal} />
+            </Pressable>
+          )}
+          {!!error && <Text style={styles.error}>{error}</Text>}
           {library.routines.length ? (
             library.routines.map((item) => {
               const version = latest(item);
@@ -322,7 +374,8 @@ export default function Routines() {
                   <View style={styles.grow}>
                     <Text style={styles.heading}>{version.name}</Text>
                     <Text style={styles.secondary}>
-                      {version.exercises.length} ejercicios · Versión{" "}
+                      {version.exercises.length} ejercicios
+                      {version.optional ? " · Opcional" : ""} · Versión{" "}
                       {version.number}
                     </Text>
                   </View>
@@ -392,6 +445,9 @@ export default function Routines() {
           ))}
         </View>
         <Text style={styles.secondary}>{template.summary}</Text>
+        {routine && latest(routine).guidance && (
+          <Text style={styles.secondary}>{latest(routine).guidance}</Text>
+        )}
       </View>
       {rows.map((row) => (
         <Pressable
@@ -405,6 +461,11 @@ export default function Routines() {
               {catalog.find((item) => item.id === row.exerciseId)?.name}
             </Text>
             <Text style={styles.secondary}>{summary(row)}</Text>
+            {!!row.alternatives?.length && (
+              <Text style={styles.secondary}>
+                Alternativas · {row.alternatives.join(" / ")}
+              </Text>
+            )}
           </View>
           <ChevronRight size={18} color={teal} />
         </Pressable>
@@ -517,8 +578,10 @@ function summary(row: RoutineExercise) {
   const reps =
     set.minReps === set.maxReps ? set.minReps : `${set.minReps}–${set.maxReps}`;
   return [
-    `${row.sets.length} × ${reps} reps`,
-    set.rir === null ? "" : `RIR ${set.rir}`,
+    `${row.sets.length}${row.maxSets && row.maxSets > row.sets.length ? "–" + row.maxSets : ""} × ${reps} reps`,
+    set.rir === null
+      ? ""
+      : `RIR ${set.rir}${set.maxRir && set.maxRir > set.rir ? "–" + set.maxRir : ""}`,
     set.weightGrams === null
       ? ""
       : `${String(set.weightGrams / 1000).replace(".", ",")} kg`,

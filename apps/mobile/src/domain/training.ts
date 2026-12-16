@@ -33,6 +33,7 @@ export interface SetTarget {
   readonly minReps: number;
   readonly maxReps: number;
   readonly rir: number | null;
+  readonly maxRir?: number;
   readonly weightGrams: number | null;
 }
 
@@ -40,6 +41,8 @@ export interface RoutineExercise {
   readonly id: EntityId;
   readonly exerciseId: EntityId;
   readonly restSeconds: number | null;
+  readonly maxSets?: number;
+  readonly alternatives?: readonly string[];
   readonly sets: readonly SetTarget[];
 }
 
@@ -70,6 +73,8 @@ export interface RoutineVersion {
   readonly number: number;
   readonly createdAt: Instant;
   readonly progression?: ProgressionTemplate;
+  readonly optional?: boolean;
+  readonly guidance?: string;
   readonly name: string;
   readonly exercises: readonly RoutineExercise[];
 }

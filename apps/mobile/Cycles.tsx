@@ -197,7 +197,14 @@ export default function Cycles({
                           {goal.minReps === goal.maxReps
                             ? goal.minReps
                             : goal.minReps + "–" + goal.maxReps}{" "}
-                          reps{goal.rir === null ? "" : " · RIR " + goal.rir}
+                          reps
+                          {goal.rir === null
+                            ? ""
+                            : " · RIR " +
+                              goal.rir +
+                              (goal.maxRir && goal.maxRir > goal.rir
+                                ? "–" + goal.maxRir
+                                : "")}
                           {goal.weightGrams === null
                             ? ""
                             : " · " +
