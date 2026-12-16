@@ -1,6 +1,13 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { ChevronRight, Plus, Search } from "lucide-react-native";
+import {
+  ChevronRight,
+  Plus,
+  Save,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react-native";
 import {
   MUSCLE_GROUPS,
   type Exercise,
@@ -243,70 +250,66 @@ export default function ExerciseVault({
               {error}
             </Text>
           )}
-          <View style={styles.row}>
+          {confirmDelete && (
+            <Text style={styles.subtle}>
+              ¿Quitar este ejercicio del catálogo?
+            </Text>
+          )}
+          <View style={styles.actions}>
             <Pressable
               accessibilityRole="button"
-              style={styles.control}
+              accessibilityLabel={
+                confirmDelete ? "Conservar ejercicio" : "Cancelar"
+              }
+              style={[styles.iconButton, { backgroundColor: "#edf1f3" }]}
               onPress={() => {
-                edit(null);
-                setConfirmDelete(false);
+                if (confirmDelete) setConfirmDelete(false);
+                else edit(null);
+                showError("");
               }}
             >
-              <Text style={styles.group}>Cancelar</Text>
+              <X size={21} color="#535b6b" />
             </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              style={styles.cta}
-              onPress={save}
-            >
-              <Text style={styles.ctaText}>Guardar ejercicio</Text>
-            </Pressable>
-          </View>
-          {draft.id &&
-            (confirmDelete ? (
-              <View style={{ gap: 6 }}>
-                <Text style={styles.subtle}>
-                  ¿Quitar este ejercicio del catálogo?
-                </Text>
-                <View style={styles.row}>
-                  <Pressable
-                    accessibilityRole="button"
-                    style={styles.control}
-                    onPress={() => setConfirmDelete(false)}
-                  >
-                    <Text style={styles.group}>Conservar</Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    style={styles.control}
-                    onPress={() => {
-                      if (draft.id && onDelete(draft.id)) {
-                        edit(null);
-                        setConfirmDelete(false);
-                        showError("");
-                      } else
-                        showError(
-                          "No se pudo borrar el ejercicio. Inténtalo de nuevo.",
-                        );
-                    }}
-                  >
-                    <Text style={[styles.error, { fontWeight: "600" }]}>
-                      Confirmar borrado
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
-            ) : (
+            {draft.id && (
               <Pressable
                 accessibilityRole="button"
-                style={[styles.control, { alignSelf: "flex-start" }]}
-                onPress={() => setConfirmDelete(true)}
+                accessibilityLabel={
+                  confirmDelete ? "Confirmar borrado" : "Borrar ejercicio"
+                }
+                style={[
+                  styles.iconButton,
+                  { backgroundColor: confirmDelete ? "#a83745" : "#fcecef" },
+                ]}
+                onPress={() => {
+                  if (!confirmDelete) {
+                    setConfirmDelete(true);
+                    showError("");
+                    return;
+                  }
+                  if (draft.id && onDelete(draft.id)) {
+                    edit(null);
+                    setConfirmDelete(false);
+                    showError("");
+                  } else
+                    showError(
+                      "No se pudo borrar el ejercicio. Inténtalo de nuevo.",
+                    );
+                }}
               >
-                <Text style={[styles.error, { fontWeight: "600" }]}>
-                  Borrar ejercicio
-                </Text>
+                <Trash2 size={20} color={confirmDelete ? "white" : "#a83745"} />
               </Pressable>
-            ))}
+            )}
+            {!confirmDelete && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Guardar ejercicio"
+                style={[styles.iconButton, { backgroundColor: teal }]}
+                onPress={save}
+              >
+                <Save size={20} color="white" />
+              </Pressable>
+            )}
+          </View>
         </View>
       )}
     </View>
@@ -355,7 +358,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
   },
   ctaText: { color: "white", fontWeight: "600", fontSize: 14 },
-  control: { minHeight: 44, justifyContent: "center", paddingHorizontal: 6 },
+  actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   card: {
     padding: 15,
     borderRadius: 20,
