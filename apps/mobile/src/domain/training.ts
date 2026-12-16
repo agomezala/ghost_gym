@@ -22,6 +22,7 @@ export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
 export interface Exercise {
   readonly id: EntityId;
   readonly name: string;
+  readonly archived?: boolean;
   readonly primaryMuscle?: MuscleGroup;
   readonly secondaryMuscles?: readonly MuscleGroup[];
 }

@@ -24,13 +24,16 @@ const normalize = (value: string) =>
 export default function ExerciseVault({
   exercises,
   onSave,
+  onDelete,
 }: {
   exercises: Exercise[];
   onSave: (exercise: Exercise, draftId?: string) => boolean;
+  onDelete: (exerciseId: string) => boolean;
 }) {
   const [query, search] = useState("");
   const [group, filter] = useState<MuscleGroup | null>(null);
   const [draft, edit] = useState<Draft | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, showError] = useState("");
   const visible = exercises.filter(
     (item) =>
@@ -66,6 +69,7 @@ export default function ExerciseVault({
     };
     if (onSave(exercise, draft.id)) {
       edit(null);
+      setConfirmDelete(false);
       search("");
       filter(null);
     } else
@@ -243,7 +247,10 @@ export default function ExerciseVault({
             <Pressable
               accessibilityRole="button"
               style={styles.control}
-              onPress={() => edit(null)}
+              onPress={() => {
+                edit(null);
+                setConfirmDelete(false);
+              }}
             >
               <Text style={styles.group}>Cancelar</Text>
             </Pressable>
@@ -255,6 +262,51 @@ export default function ExerciseVault({
               <Text style={styles.ctaText}>Guardar ejercicio</Text>
             </Pressable>
           </View>
+          {draft.id &&
+            (confirmDelete ? (
+              <View style={{ gap: 6 }}>
+                <Text style={styles.subtle}>
+                  ¿Quitar este ejercicio del catálogo?
+                </Text>
+                <View style={styles.row}>
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.control}
+                    onPress={() => setConfirmDelete(false)}
+                  >
+                    <Text style={styles.group}>Conservar</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.control}
+                    onPress={() => {
+                      if (draft.id && onDelete(draft.id)) {
+                        edit(null);
+                        setConfirmDelete(false);
+                        showError("");
+                      } else
+                        showError(
+                          "No se pudo borrar el ejercicio. Inténtalo de nuevo.",
+                        );
+                    }}
+                  >
+                    <Text style={[styles.error, { fontWeight: "600" }]}>
+                      Confirmar borrado
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                style={[styles.control, { alignSelf: "flex-start" }]}
+                onPress={() => setConfirmDelete(true)}
+              >
+                <Text style={[styles.error, { fontWeight: "600" }]}>
+                  Borrar ejercicio
+                </Text>
+              </Pressable>
+            ))}
         </View>
       )}
     </View>

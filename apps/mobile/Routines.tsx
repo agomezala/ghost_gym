@@ -31,7 +31,9 @@ const latest = (routine: Routine) =>
   routine.versions[routine.versions.length - 1];
 
 export default function Routines() {
-  const [section, selectSection] = useState<"Ejercicios" | "Rutinas">("Ejercicios");
+  const [section, selectSection] = useState<"Ejercicios" | "Rutinas">(
+    "Ejercicios",
+  );
   const [library, setLibrary] = useState<Library>(() => {
     try {
       const stored = read(storageKey);
@@ -99,7 +101,9 @@ export default function Routines() {
     }
     const previous = rows.find((row) => row.id === editing);
     let exercise = catalog.find(
-      (item) => item.name.toLocaleLowerCase() === label.toLocaleLowerCase(),
+      (item) =>
+        (!item.archived || item.id === previous?.exerciseId) &&
+        item.name.toLocaleLowerCase() === label.toLocaleLowerCase(),
     );
     if (!exercise) {
       exercise = { id: id(), name: label };
@@ -206,7 +210,30 @@ export default function Routines() {
       <View>
         {tabs}
         <ExerciseVault
-          exercises={library.exercises}
+          exercises={library.exercises.filter((item) => !item.archived)}
+          onDelete={(exerciseId) => {
+            const used = library.routines.some((item) =>
+              item.versions.some((version) =>
+                version.exercises.some((row) => row.exerciseId === exerciseId),
+              ),
+            );
+            const next = {
+              ...library,
+              exercises: used
+                ? library.exercises.map((item) =>
+                    item.id === exerciseId ? { ...item, archived: true } : item,
+                  )
+                : library.exercises.filter((item) => item.id !== exerciseId),
+            };
+            try {
+              write(JSON.stringify(next), storageKey);
+              setLibrary(next);
+              setCatalog(next.exercises);
+              return true;
+            } catch {
+              return false;
+            }
+          }}
           onSave={(exercise, previous) => {
             const next = {
               ...library,
@@ -332,10 +359,11 @@ export default function Routines() {
               {catalog
                 .filter(
                   (item) =>
-                    !form.name.trim() ||
-                    item.name
-                      .toLocaleLowerCase()
-                      .includes(form.name.trim().toLocaleLowerCase()),
+                    !item.archived &&
+                    (!form.name.trim() ||
+                      item.name
+                        .toLocaleLowerCase()
+                        .includes(form.name.trim().toLocaleLowerCase())),
                 )
                 .map((item) => (
                   <Pressable
