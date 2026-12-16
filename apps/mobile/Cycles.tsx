@@ -1,14 +1,19 @@
+import { Calendar } from "./Calendar";
+import { dateKey } from "./scheduledWorkouts";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react-native";
 import {
   asLocalDate,
   localToday,
+  progressionTemplates,
   targetForWeek,
   workoutsForWeek,
 } from "./src/domain/planning";
 import type {
   CycleDay,
+  CycleProgression,
+  ProgressionTemplate,
   Exercise,
   Routine,
   TrainingCycle,
@@ -30,19 +35,26 @@ export default function Cycles({
   routines,
   exercises,
   onSave,
+  onDelete,
 }: {
   cycles: readonly TrainingCycle[];
   routines: readonly Routine[];
   exercises: readonly Exercise[];
   onSave: (cycle: TrainingCycle) => boolean;
+  onDelete: (cycle: TrainingCycle) => boolean;
 }) {
   const [creating, create] = useState(false);
+  const [editing, setEditing] = useState<TrainingCycle | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [selected, select] = useState<TrainingCycle | null>(null);
   const [week, setWeek] = useState(1);
   const [expanded, expand] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [date, setDate] = useState(localToday);
   const [duration, setDuration] = useState("6");
+  const [method, setMethod] = useState<ProgressionTemplate>("manual");
+  const [increment, setIncrement] = useState("2,5");
+  const [increase, setIncrease] = useState("5");
   const [days, setDays] = useState<CycleDay[]>([]);
   const [editingDay, editDay] = useState<number | null>(null);
   const [error, setError] = useState("");
@@ -63,11 +75,23 @@ export default function Cycles({
     setDays(next);
     editDay(null);
   }
-  function newCycle() {
-    setName("");
-    setDate(localToday());
-    setDuration("6");
-    setDays([]);
+  function openEditor(cycle?: TrainingCycle) {
+    setEditing(cycle ?? null);
+    setName(cycle?.name ?? "");
+    setDate(cycle?.startsOn ?? localToday());
+    setDuration(String(cycle?.weeks ?? 6));
+    setMethod(cycle?.progression?.kind ?? "manual");
+    setIncrement(
+      cycle?.progression?.kind === "double"
+        ? String(cycle.progression.incrementGrams / 1000)
+        : "2,5",
+    );
+    setIncrease(
+      cycle?.progression?.kind === "undulating"
+        ? String(cycle.progression.heavyWeekIncreasePercent)
+        : "5",
+    );
+    setDays(cycle ? [...cycle.days] : []);
     editDay(null);
     setError("");
     create(true);
@@ -88,13 +112,41 @@ export default function Cycles({
       );
       return;
     }
+    const incrementGrams = Math.round(
+      Number(increment.replace(",", ".")) * 1000,
+    );
+    const heavyWeekIncreasePercent = Number(increase.replace(",", "."));
+    if (
+      (method === "double" &&
+        (!Number.isSafeInteger(incrementGrams) || incrementGrams <= 0)) ||
+      (method === "undulating" &&
+        (!increase.trim() ||
+          !Number.isFinite(heavyWeekIncreasePercent) ||
+          heavyWeekIncreasePercent < 0 ||
+          heavyWeekIncreasePercent > 100))
+    ) {
+      setError(
+        method === "double"
+          ? "Indica un incremento de peso mayor que cero."
+          : "Indica un porcentaje entre 0 y 100.",
+      );
+      return;
+    }
+    const progression: CycleProgression =
+      method === "double"
+        ? { kind: method, incrementGrams }
+        : method === "undulating"
+          ? { kind: method, heavyWeekIncreasePercent }
+          : { kind: "manual" };
     const cycle = {
       id:
+        editing?.id ??
         globalThis.crypto?.randomUUID?.() ??
         Date.now().toString(36) + Math.random().toString(36).slice(2),
       name: name.trim(),
       startsOn,
       weeks,
+      progression,
       days,
     };
     if (!onSave(cycle)) {
@@ -107,15 +159,104 @@ export default function Cycles({
     expand(null);
   }
 
-  if (selected)
+  if (selected && !creating)
     return (
       <View style={s.stack}>
-        <Action label="Volver a ciclos" onPress={() => select(null)} />
+        <Action
+          label="Volver a ciclos"
+          onPress={() => {
+            setConfirmDelete(false);
+            setError("");
+            select(null);
+          }}
+        />
         <Text style={s.heading}>{selected.name}</Text>
+        <View style={s.card}>
+          <View style={s.row}>
+            <Text style={s.secondary}>Fecha de inicio</Text>
+            <Text style={s.label}>{formatDay(selected.startsOn, 0)}</Text>
+          </View>
+          <View style={s.row}>
+            <Text style={s.secondary}>Fecha de fin</Text>
+            <Text style={s.label}>
+              {formatDay(selected.startsOn, selected.weeks * 7 - 1)}
+            </Text>
+          </View>
+          {confirmDelete ? (
+            <>
+              <Text style={s.secondary}>
+                ¿Eliminar la planificación? Las sesiones registradas se
+                conservarán.
+              </Text>
+              <View style={s.row}>
+                <Action
+                  label="Cancelar"
+                  onPress={() => setConfirmDelete(false)}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    if (onDelete(selected)) {
+                      setConfirmDelete(false);
+                      select(null);
+                      setError("");
+                    } else setError("No se pudo eliminar el ciclo.");
+                  }}
+                  style={s.action}
+                >
+                  <Text style={s.error}>Confirmar eliminación</Text>
+                </Pressable>
+              </View>
+            </>
+          ) : (
+            <View style={s.row}>
+              <Action
+                label="Editar ciclo"
+                onPress={() => openEditor(selected)}
+              />
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setError("");
+                  setConfirmDelete(true);
+                }}
+                style={s.action}
+              >
+                <Text style={s.error}>Eliminar ciclo</Text>
+              </Pressable>
+            </View>
+          )}
+          {!!error && (
+            <Text accessibilityLiveRegion="polite" style={s.error}>
+              {error}
+            </Text>
+          )}
+        </View>
         <Text style={s.secondary}>
           {selected.weeks} semanas · {selected.days.length} días de
           entrenamiento por semana
         </Text>
+        {selected.progression && (
+          <Text style={s.secondary}>
+            {
+              progressionTemplates.find(
+                (item) => item.id === selected.progression?.kind,
+              )?.label
+            }
+            {selected.progression.kind === "double"
+              ? " · +" +
+                (selected.progression.incrementGrams / 1000).toLocaleString(
+                  "es-ES",
+                ) +
+                " kg al alcanzar el objetivo"
+              : ""}
+            {selected.progression.kind === "undulating"
+              ? " · +" +
+                selected.progression.heavyWeekIncreasePercent +
+                " % en semanas pares"
+              : ""}
+          </Text>
+        )}
         <View style={[s.card, s.row]}>
           <Pressable
             accessibilityRole="button"
@@ -188,7 +329,13 @@ export default function Cycles({
                     {row.sets.map((target, i) => {
                       const goal = targetForWeek(
                         target,
-                        version.progression,
+                        selected.progression ??
+                          (version.progression === "undulating"
+                            ? {
+                                kind: "undulating",
+                                heavyWeekIncreasePercent: 0,
+                              }
+                            : { kind: "manual" }),
                         week,
                       );
                       return (
@@ -230,7 +377,7 @@ export default function Cycles({
           accessibilityRole="button"
           disabled={!routines.length}
           style={[s.primary, { opacity: routines.length ? 1 : 0.45 }]}
-          onPress={newCycle}
+          onPress={() => openEditor()}
         >
           <Plus color="white" size={18} />
           <Text style={s.primaryText}>Nuevo ciclo</Text>
@@ -265,17 +412,74 @@ export default function Cycles({
 
   return (
     <View style={s.stack}>
-      <Action label="Cancelar" onPress={() => create(false)} />
+      <Action
+        label="Cancelar"
+        onPress={() => {
+          setError("");
+          create(false);
+        }}
+      />
       <View style={s.card}>
         <Field label="Nombre del ciclo" value={name} onChange={setName} />
-        <Field label="Fecha de inicio" value={date} onChange={setDate} />
-        <Text style={s.secondary}>AAAA-MM-DD</Text>
+        <View style={{ gap: 5 }}>
+          <Text style={s.secondary}>Fecha de inicio</Text>
+          <Calendar
+            field
+            title={new Date(date + "T12:00:00").toLocaleDateString("es-ES", {
+              dateStyle: "long",
+            })}
+            date={new Date(date + "T12:00:00")}
+            today={new Date(localToday() + "T12:00:00")}
+            onChange={(value) => setDate(dateKey(value))}
+          />
+        </View>
         <Field
           label="Duración en semanas"
           value={duration}
           onChange={setDuration}
           numeric
         />
+      </View>
+      <View style={s.card}>
+        <Text style={s.heading}>Progresión del ciclo</Text>
+        <View style={s.options}>
+          {progressionTemplates.map((item) => (
+            <Pressable
+              key={item.id}
+              accessibilityRole="button"
+              accessibilityState={{ selected: item.id === method }}
+              onPress={() => setMethod(item.id)}
+              style={[
+                s.action,
+                {
+                  borderRadius: 18,
+                  backgroundColor: item.id === method ? "#d4f3ec" : "#f2f6f7",
+                },
+              ]}
+            >
+              <Text style={s.actionText}>{item.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <Text style={s.secondary}>
+          {progressionTemplates.find((item) => item.id === method)?.summary}
+        </Text>
+        {method === "double" && (
+          <Field
+            label="Incremento por ejercicio (kg)"
+            value={increment}
+            onChange={setIncrement}
+            numeric
+          />
+        )}
+        {method === "undulating" && (
+          <Field
+            label="Subida en semana intensa (%)"
+            value={increase}
+            onChange={setIncrease}
+            numeric
+          />
+        )}
       </View>
       <View style={s.card}>
         <Text style={s.heading}>Días de entrenamiento</Text>
@@ -318,10 +522,21 @@ export default function Cycles({
         </Text>
       )}
       <Pressable accessibilityRole="button" style={s.primary} onPress={save}>
-        <Text style={s.primaryText}>Guardar ciclo</Text>
+        <Text style={s.primaryText}>
+          {editing ? "Guardar cambios" : "Guardar ciclo"}
+        </Text>
       </Pressable>
     </View>
   );
+}
+
+function formatDay(start: string, offset: number) {
+  const date = new Date(start + "T12:00:00Z");
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toLocaleDateString("es-ES", {
+    dateStyle: "long",
+    timeZone: "UTC",
+  });
 }
 
 function Action({ label, onPress }: { label: string; onPress: () => void }) {
@@ -349,7 +564,7 @@ function Field({
         accessibilityLabel={label}
         value={value}
         onChangeText={onChange}
-        keyboardType={numeric ? "number-pad" : "default"}
+        keyboardType={numeric ? "decimal-pad" : "default"}
         style={s.input}
       />
     </View>

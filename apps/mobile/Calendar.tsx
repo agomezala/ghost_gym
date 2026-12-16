@@ -7,7 +7,7 @@ import {
   View,
   ScrollView,
 } from "react-native";
-import { ChevronLeft, ChevronRight } from "lucide-react-native";
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react-native";
 const teal = "#006c63";
 export function shift(d: Date, n: number) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, 12);
@@ -20,11 +20,21 @@ export function Calendar({
   date,
   today,
   onChange,
+  dayInfo,
+  field = false,
 }: {
   title: string;
+  field?: boolean;
   date: Date;
   today: Date;
   onChange: (d: Date) => void;
+  dayInfo?: (date: Date) =>
+    | {
+        name: string;
+        color: string;
+        status: "planned" | "active" | "complete" | "partial";
+      }
+    | undefined;
 }) {
   const tap = useRef<[number, number] | null>(null);
   function reveal() {
@@ -45,7 +55,10 @@ export function Calendar({
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Abrir calendario"
+        accessibilityLabel={
+          field ? "Elegir fecha de inicio" : "Abrir calendario"
+        }
+        accessibilityValue={field ? { text: title } : undefined}
         onPress={reveal}
         onTouchStart={({ nativeEvent: e }) => {
           tap.current = [e.touches[0].pageX, e.touches[0].pageY];
@@ -62,19 +75,33 @@ export function Calendar({
           )
             reveal();
         }}
-        style={{ minHeight: 44, justifyContent: "center" }}
+        style={
+          field
+            ? {
+                minHeight: 44,
+                borderRadius: 11,
+                backgroundColor: "#f2f6f7",
+                paddingHorizontal: 10,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+              }
+            : { minHeight: 44, justifyContent: "center" }
+        }
       >
         <Text
           style={{
-            fontSize: 28,
-            fontWeight: "700",
+            fontSize: field ? 16 : 28,
+            fontWeight: field ? "500" : "700",
             color: "#171b26",
-            letterSpacing: -1,
+            letterSpacing: field ? 0 : -1,
             textTransform: "capitalize",
           }}
         >
           {title}
         </Text>
+        {field && <CalendarDays size={18} color={teal} />}
       </Pressable>
       <Modal
         visible={visible}
@@ -161,6 +188,7 @@ export function Calendar({
                     const d = shift(first, i - padding),
                       chosen = diff(d, date) === 0,
                       current = diff(d, today) === 0;
+                    const info = dayInfo?.(d);
                     return i < padding ? (
                       <View key={i} style={{ width: "14.285%" }} />
                     ) : (
@@ -171,6 +199,18 @@ export function Calendar({
                         accessibilityLabel={d.toLocaleDateString("es-ES", {
                           dateStyle: "long",
                         })}
+                        accessibilityHint={
+                          info
+                            ? info.name +
+                              (info.status === "complete"
+                                ? ", completada"
+                                : info.status === "partial"
+                                  ? ", parcial"
+                                  : info.status === "active"
+                                    ? ", en curso"
+                                    : ", prevista")
+                            : undefined
+                        }
                         style={{
                           width: "14.285%",
                           height: 46,
@@ -201,6 +241,36 @@ export function Calendar({
                         >
                           {d.getDate()}
                         </Text>
+                        {info && (
+                          <View
+                            style={{
+                              position: "absolute",
+                              bottom: 0,
+                              width: 11,
+                              height: 11,
+                              borderRadius: 6,
+                              backgroundColor: info.color,
+                              alignItems: "center",
+                              justifyContent: "center",
+                            }}
+                          >
+                            <Text
+                              style={{
+                                color: "white",
+                                fontSize: 8,
+                                lineHeight: 10,
+                              }}
+                            >
+                              {info.status === "complete"
+                                ? "✓"
+                                : info.status === "partial"
+                                  ? "−"
+                                  : info.status === "active"
+                                    ? "·"
+                                    : ""}
+                            </Text>
+                          </View>
+                        )}
                       </Pressable>
                     );
                   },

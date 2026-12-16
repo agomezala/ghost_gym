@@ -1,16 +1,19 @@
+import {
+  retainRecordedWorkouts,
+  type RetainedWorkout,
+} from "./scheduledWorkouts";
 import { createPplPreset } from "./src/domain/pplPreset";
 import Cycles from "./Cycles";
-import { progressionTemplates } from "./src/domain/planning";
 import ExerciseVault from "./ExerciseVault";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { ChevronRight, Dumbbell, Plus } from "lucide-react-native";
-import type {
-  Exercise,
-  ProgressionTemplate,
-  Routine,
-  RoutineExercise,
-  TrainingCycle,
+import {
+  MUSCLE_GROUPS,
+  type Exercise,
+  type Routine,
+  type RoutineExercise,
+  type TrainingCycle,
 } from "./src/domain/training";
 import { read, write } from "./sessionStore";
 
@@ -21,9 +24,11 @@ type Library = {
   exercises: Exercise[];
   cycles: TrainingCycle[];
   importedPpl?: boolean;
+  retainedWorkouts?: RetainedWorkout[];
+  planningInitialized?: boolean;
 };
 type Fields = {
-  name: string;
+  exerciseId: string;
   count: string;
   min: string;
   max: string;
@@ -31,7 +36,7 @@ type Fields = {
   kg: string;
 };
 const empty: Fields = {
-  name: "",
+  exerciseId: "",
   count: "3",
   min: "8",
   max: "12",
@@ -58,12 +63,14 @@ export default function Routines() {
   const [mode, setMode] = useState<"list" | "editor">("list");
   const [routineId, setRoutineId] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const [progression, setProgression] = useState<ProgressionTemplate>("manual");
-  const template =
-    progressionTemplates.find((item) => item.id === progression) ??
-    progressionTemplates[0];
   const [rows, setRows] = useState<RoutineExercise[]>([]);
-  const [catalog, setCatalog] = useState<Exercise[]>(library.exercises);
+  const catalog = library.exercises;
+  const [exerciseSearch, searchExercise] = useState("");
+  const query = exerciseSearch.trim().toLocaleLowerCase();
+  const visibleExercises = catalog.filter(
+    (item) => !item.archived && item.name.toLocaleLowerCase().includes(query),
+  );
+  const [creatingForRoutine, setCreatingForRoutine] = useState(false);
   const [form, setForm] = useState<Fields | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -73,9 +80,8 @@ export default function Routines() {
   function open(item?: Routine) {
     setRoutineId(item?.id ?? null);
     setName(item ? latest(item).name : "");
-    setProgression(item ? (latest(item).progression ?? "manual") : "manual");
     setRows(item ? [...latest(item).exercises] : []);
-    setCatalog(library.exercises);
+
     setForm(null);
     setError("");
     setHistory(false);
@@ -85,9 +91,10 @@ export default function Routines() {
   function edit(row: RoutineExercise) {
     const target = row.sets[0];
     setEditing(row.id);
+    searchExercise("");
     setError("");
     setForm({
-      name: catalog.find((item) => item.id === row.exerciseId)?.name ?? "",
+      exerciseId: row.exerciseId,
       count: String(row.sets.length),
       min: String(target.minReps),
       max: String(target.maxReps),
@@ -98,12 +105,20 @@ export default function Routines() {
 
   function applyExercise() {
     if (!form) return;
-    const label = form.name.trim();
+    const previous = rows.find((row) => row.id === editing);
+    const exercise = catalog.find(
+      (item) =>
+        item.id === form.exerciseId &&
+        (!item.archived || item.id === previous?.exerciseId),
+    );
+    if (!exercise) {
+      setError("Selecciona un ejercicio del catálogo.");
+      return;
+    }
     const [count, min, max] = [form.count, form.min, form.max].map(Number);
     const rir = form.rir.trim() ? Number(form.rir) : null;
     const kg = form.kg.trim() ? Number(form.kg.replace(",", ".")) : null;
     if (
-      !label ||
       ![count, min, max].every((v) => Number.isSafeInteger(v) && v > 0) ||
       count > 99 ||
       min > max ||
@@ -114,19 +129,9 @@ export default function Routines() {
           !Number.isSafeInteger(Math.round(kg * 1000))))
     ) {
       setError(
-        "Revisa el nombre, las series (1–99), el rango de reps, el RIR (0–10) y el peso.",
+        "Revisa las series (1–99), el rango de reps, el RIR (0–10) y el peso.",
       );
       return;
-    }
-    const previous = rows.find((row) => row.id === editing);
-    let exercise = catalog.find(
-      (item) =>
-        (!item.archived || item.id === previous?.exerciseId) &&
-        item.name.toLocaleLowerCase() === label.toLocaleLowerCase(),
-    );
-    if (!exercise) {
-      exercise = { id: id(), name: label };
-      setCatalog([...catalog, exercise]);
     }
     const sameExercise = previous?.exerciseId === exercise.id;
     const row: RoutineExercise = {
@@ -176,7 +181,7 @@ export default function Routines() {
           number: versions.length + 1,
           createdAt: new Date().toISOString(),
           name: name.trim(),
-          progression,
+          progression: versions.at(-1)?.progression,
           optional: versions.at(-1)?.optional,
           guidance: versions.at(-1)?.guidance,
           exercises: rows,
@@ -219,7 +224,7 @@ export default function Routines() {
     try {
       write(JSON.stringify(next), storageKey);
       setLibrary(next);
-      setCatalog(next.exercises);
+
       setError("");
     } catch {
       setError("No se pudo guardar la plantilla en este dispositivo.");
@@ -243,7 +248,10 @@ export default function Routines() {
           key={tab}
           accessibilityRole="button"
           accessibilityState={{ selected: section === tab }}
-          onPress={() => selectSection(tab)}
+          onPress={() => {
+            setCreatingForRoutine(false);
+            selectSection(tab);
+          }}
           style={{
             flex: 1,
             minHeight: 40,
@@ -269,8 +277,37 @@ export default function Routines() {
           routines={library.routines}
           exercises={library.exercises}
           onSave={(cycle) => {
-            const next = { ...library, cycles: [...library.cycles, cycle] };
             try {
+              const previous = library.cycles.find(
+                (item) => item.id === cycle.id,
+              );
+              const next = {
+                ...library,
+                cycles: previous
+                  ? library.cycles.map((item) =>
+                      item.id === cycle.id ? cycle : item,
+                    )
+                  : [...library.cycles, cycle],
+                planningInitialized: true,
+                retainedWorkouts: previous
+                  ? retainRecordedWorkouts(library, previous)
+                  : library.retainedWorkouts,
+              };
+              write(JSON.stringify(next), storageKey);
+              setLibrary(next);
+              return true;
+            } catch {
+              return false;
+            }
+          }}
+          onDelete={(cycle) => {
+            try {
+              const next = {
+                ...library,
+                cycles: library.cycles.filter((item) => item.id !== cycle.id),
+                planningInitialized: true,
+                retainedWorkouts: retainRecordedWorkouts(library, cycle),
+              };
               write(JSON.stringify(next), storageKey);
               setLibrary(next);
               return true;
@@ -286,6 +323,11 @@ export default function Routines() {
       <View>
         {tabs}
         <ExerciseVault
+          createOnOpen={creatingForRoutine}
+          onCancelCreate={() => {
+            setCreatingForRoutine(false);
+            selectSection("Rutinas");
+          }}
           exercises={library.exercises.filter((item) => !item.archived)}
           onDelete={(exerciseId) => {
             const used = library.routines.some((item) =>
@@ -304,7 +346,7 @@ export default function Routines() {
             try {
               write(JSON.stringify(next), storageKey);
               setLibrary(next);
-              setCatalog(next.exercises);
+
               return true;
             } catch {
               return false;
@@ -322,7 +364,15 @@ export default function Routines() {
             try {
               write(JSON.stringify(next), storageKey);
               setLibrary(next);
-              setCatalog(next.exercises);
+
+              if (creatingForRoutine) {
+                setForm((current) =>
+                  current ? { ...current, exerciseId: exercise.id } : current,
+                );
+                searchExercise("");
+                setCreatingForRoutine(false);
+                selectSection("Rutinas");
+              }
               return true;
             } catch {
               return false;
@@ -423,28 +473,6 @@ export default function Routines() {
       )}
       <View style={styles.card}>
         <Field label="Nombre de la rutina" value={name} onChange={setName} />
-        <Text style={styles.heading}>Progresión</Text>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-          {progressionTemplates.map((item) => (
-            <Pressable
-              key={item.id}
-              accessibilityRole="button"
-              accessibilityState={{ selected: item.id === progression }}
-              onPress={() => setProgression(item.id)}
-              style={{
-                minHeight: 40,
-                justifyContent: "center",
-                paddingHorizontal: 9,
-                borderRadius: 17,
-                backgroundColor:
-                  item.id === progression ? "#d4f3ec" : "#edf1f3",
-              }}
-            >
-              <Text style={styles.controlText}>{item.label}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <Text style={styles.secondary}>{template.summary}</Text>
         {routine && latest(routine).guidance && (
           <Text style={styles.secondary}>{latest(routine).guidance}</Text>
         )}
@@ -473,37 +501,85 @@ export default function Routines() {
       {form ? (
         <View style={styles.card}>
           <Field
-            label="Nombre del ejercicio"
-            value={form.name}
-            onChange={(value) => setForm({ ...form, name: value })}
+            label="Buscar en Ejercicios"
+            value={exerciseSearch}
+            onChange={searchExercise}
           />
-          {!!catalog.length && (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              {catalog
-                .filter(
-                  (item) =>
-                    !item.archived &&
-                    (!form.name.trim() ||
-                      item.name
-                        .toLocaleLowerCase()
-                        .includes(form.name.trim().toLocaleLowerCase())),
-                )
-                .map((item) => (
-                  <Pressable
-                    key={item.id}
-                    accessibilityRole="button"
-                    onPress={() => setForm({ ...form, name: item.name })}
-                    style={{
-                      padding: 10,
-                      borderRadius: 12,
-                      backgroundColor: "#e9f8f4",
-                    }}
-                  >
-                    <Text style={styles.controlText}>{item.name}</Text>
-                  </Pressable>
-                ))}
-            </View>
+          {!!form.exerciseId && (
+            <Text style={styles.secondary}>
+              Seleccionado ·{" "}
+              {catalog.find((item) => item.id === form.exerciseId)?.name}
+            </Text>
           )}
+          <View style={{ gap: 12 }}>
+            {[...MUSCLE_GROUPS, "Sin clasificar"]
+              .map((group) => ({
+                label: group,
+                items: visibleExercises.filter(
+                  (item) => (item.primaryMuscle ?? "Sin clasificar") === group,
+                ),
+              }))
+              .filter((group) => group.items.length > 0)
+              .map(({ label, items }) => (
+                <View key={label} style={{ gap: 5 }}>
+                  <Text accessibilityRole="header" style={styles.secondary}>
+                    {label}
+                  </Text>
+                  <View
+                    style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}
+                  >
+                    {items.map((item) => (
+                      <Pressable
+                        key={item.id}
+                        accessibilityRole="button"
+                        accessibilityState={{
+                          selected: form.exerciseId === item.id,
+                        }}
+                        onPress={() => {
+                          setForm({ ...form, exerciseId: item.id });
+                          setError("");
+                        }}
+                        style={{
+                          minHeight: 44,
+                          justifyContent: "center",
+                          paddingHorizontal: 10,
+                          borderRadius: 12,
+                          backgroundColor:
+                            form.exerciseId === item.id ? "#d4f3ec" : "#f2f6f7",
+                        }}
+                      >
+                        <Text style={styles.controlText}>{item.name}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              ))}
+            {!visibleExercises.length && (
+              <Text style={styles.secondary}>
+                {query
+                  ? "No hay ejercicios con ese nombre."
+                  : "Aún no tienes ejercicios disponibles."}
+              </Text>
+            )}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Crear ejercicio"
+              onPress={() => {
+                setCreatingForRoutine(true);
+                selectSection("Ejercicios");
+              }}
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: "#d4f3ec",
+              }}
+            >
+              <Plus color={teal} size={19} />
+            </Pressable>
+          </View>
           <View style={styles.fields}>
             {(
               [
@@ -542,14 +618,9 @@ export default function Routines() {
           label="+ Añadir ejercicio"
           onPress={() => {
             setEditing(null);
+            searchExercise("");
             setError("");
-            setForm({
-              ...empty,
-              count: template.count,
-              min: template.min,
-              max: template.max,
-              rir: template.rir,
-            });
+            setForm(empty);
           }}
         />
       )}

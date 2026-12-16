@@ -54,11 +54,17 @@ export interface Routine {
 
 export type ProgressionTemplate = "manual" | "double" | "undulating";
 
+export type CycleProgression =
+  | { readonly kind: "manual" }
+  | { readonly kind: "double"; readonly incrementGrams: number }
+  | { readonly kind: "undulating"; readonly heavyWeekIncreasePercent: number };
+
 export interface TrainingCycle {
   readonly id: EntityId;
   readonly name: string;
   readonly startsOn: LocalDate;
   readonly weeks: number;
+  readonly progression?: CycleProgression;
   readonly days: readonly CycleDay[];
 }
 

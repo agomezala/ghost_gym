@@ -1,7 +1,17 @@
+import { suggestDoubleProgression } from "./src/domain/planning";
+import {
+  asPerformance,
+  dateKey,
+  prepareScheduledWorkout,
+  readAgenda,
+  workoutStorageKey,
+  type ScheduledWorkout,
+  type LoggedPerformance,
+} from "./scheduledWorkouts";
 import Routines from "./Routines";
 import { read, write } from "./sessionStore";
 import { Calendar, shift, diff } from "./Calendar";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   Animated,
   Easing,
@@ -39,7 +49,7 @@ import Svg, {
   Stop,
 } from "react-native-svg";
 
-const routine = [
+const demoRoutine = [
   { name: "Press inclinado", kg: 30, rir: 2, range: "6–10", ghost: [10, 9, 8] },
   { name: "Press plano", kg: 40, rir: 2, range: "8–12", ghost: [12, 10, 9] },
   {
@@ -65,16 +75,54 @@ const routine = [
     ghost: [12, 11, 10],
   },
 ];
-const emptyLog = () => routine.map(() => [] as number[]);
+function displayRoutine(workout?: ScheduledWorkout) {
+  if (!workout)
+    return demoRoutine.map((item) => ({
+      ...item,
+      targets: undefined,
+      ghostDetails: undefined,
+      seriesCount: item.ghost.length,
+      restSeconds: 150,
+    }));
+  return workout.exercises.map((item) => {
+    const goal = item.targets[0];
+    return {
+      name: item.name,
+      kg: (goal?.weightGrams ?? 0) / 1000,
+      rir: goal?.rir ?? 0,
+      range: goal ? goal.minReps + "–" + goal.maxReps : "",
+      ghost: item.ghost?.map((entry) => entry.reps) ?? [],
+      ghostDetails: item.ghost,
+      targets: item.targets,
+      seriesCount: item.targets.length,
+      restSeconds: item.restSeconds ?? 150,
+    };
+  });
+}
+type DisplayRoutine = ReturnType<typeof displayRoutine>;
+const emptyLog = (routine: DisplayRoutine) => routine.map(() => [] as number[]);
+const firstReps = (item: DisplayRoutine[number], index = 0) =>
+  item.targets?.[index]?.minReps ?? item.ghost[0] ?? 1;
 const format = (v: number) =>
   v.toFixed(1).replace(/\.0$/, "").replace(".", ",");
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 
 function comparePerformance(
   reps: number[],
-  exercise: (typeof routine)[number],
-  actual: Record<number, { kg: string }>,
+  exercise: DisplayRoutine[number],
+  actual: Record<number, { kg: string; rir: string }>,
 ) {
+  if (!exercise.ghost.length) return { percent: 0, metric: "", record: false };
+  if (exercise.ghostDetails && exercise.targets) {
+    const targets = exercise.targets;
+    const previous = exercise.ghostDetails.filter(
+      (_, i) => targets[i].kind !== "warmup",
+    );
+    const current = reps
+      .map((count, i) => asPerformance(count, actual[i], targets[i]))
+      .filter((_, i) => targets[i].kind !== "warmup");
+    return compareRecordedPerformance(previous, current);
+  }
   const priorPeak =
     Math.round(exercise.kg * (1 + Math.max(...exercise.ghost) / 30) * 10) / 10;
   const peak =
@@ -99,6 +147,39 @@ function comparePerformance(
   const priorReps = sum(exercise.ghost);
   return {
     percent: ((sum(reps) - priorReps) / priorReps) * 100,
+    metric: "repeticiones totales",
+    record: false,
+  };
+}
+
+function compareRecordedPerformance(
+  previous: LoggedPerformance[],
+  current: LoggedPerformance[],
+) {
+  const top = (sets: LoggedPerformance[]) =>
+    Math.round(
+      Math.max(
+        0,
+        ...sets.map(
+          (set) => ((set.weightGrams ?? 0) / 1000) * (1 + set.reps / 30),
+        ),
+      ) * 10,
+    ) / 10;
+  if (!previous.length || previous.length !== current.length)
+    return { percent: 0, metric: "", record: false };
+  const baseline = top(previous),
+    today = top(current);
+  if (baseline > 0 && today > 0 && baseline !== today)
+    return {
+      percent: ((today - baseline) * 100) / baseline,
+      metric: "e1RM estimado",
+      record: today > baseline,
+    };
+  if (!current.every((set, i) => set.weightGrams === previous[i].weightGrams))
+    return { percent: 0, metric: "e1RM estimado", record: false };
+  const oldReps = sum(previous.map((set) => set.reps));
+  return {
+    percent: ((sum(current.map((set) => set.reps)) - oldReps) * 100) / oldReps,
     metric: "repeticiones totales",
     record: false,
   };
@@ -189,10 +270,11 @@ function Glass({ children }: { children: React.ReactNode }) {
     </View>
   );
 }
-const initialReps = () => routine.map((item) => item.ghost[0]);
+const initialReps = (routine: DisplayRoutine) =>
+  routine.map((item) => firstReps(item));
 type MetricItem = { name: string; kg: number; ghost: number[] };
 const groups: Record<string, MetricItem[]> = {
-  Push: routine,
+  Push: demoRoutine,
   Pull: [
     { name: "Jalón al pecho", kg: 50, ghost: [10, 9, 8] },
     { name: "Remo con barra", kg: 40, ghost: [10, 10, 9] },
@@ -358,34 +440,56 @@ function ExerciseChart({
 
 const timestamp = Date.now;
 type Sheet = "menu" | "finish" | "discard" | "reset" | null;
-function initialSession() {
+function initialSession(routine: DisplayRoutine) {
   return {
     start: 0,
     paused: 0,
     excluded: 0,
     finish: 0,
-    log: emptyLog(),
+    log: emptyLog(routine),
     actual: routine.map(
       () => ({}) as Record<number, { kg: string; rir: string }>,
     ),
     notes: routine.map(() => ""),
     active: 0,
-    drafts: initialReps(),
+    drafts: initialReps(routine),
     end: 0,
+    snapshot: null as ScheduledWorkout | null,
+    acceptedLoads: {} as Record<string, number>,
   };
 }
-function restore(): ReturnType<typeof initialSession> {
+function restore(
+  routine: DisplayRoutine,
+  key?: string,
+): ReturnType<typeof initialSession> {
   try {
-    return { ...initialSession(), ...JSON.parse(read() || "null") };
+    return { ...initialSession(routine), ...JSON.parse(read(key) || "null") };
   } catch {
-    return initialSession();
+    return initialSession(routine);
   }
 }
 export default function App() {
-  const [initial] = useState(restore);
+  const [today] = useState(() => shift(new Date(), 0));
+  const [date, changeDate] = useState(today);
+  const [agenda, setAgenda] = useState(readAgenda);
+  const plannedMode = agenda.usesPlanning;
+  const plannedDay = agenda.dates.get(dateKey(date));
+  const scheduled = useMemo(
+    () => prepareScheduledWorkout(plannedDay, dateKey(date), agenda.dates),
+    [plannedDay, date, agenda],
+  );
+  const routine = displayRoutine(scheduled);
+  const sessionKey = scheduled ? workoutStorageKey(scheduled) : undefined;
+  const [initial] = useState(() =>
+    plannedMode && !scheduled
+      ? initialSession(routine)
+      : restore(routine, sessionKey),
+  );
   const [sheet, open] = useState<Sheet>(null),
     [error, fail] = useState(false);
   const [actual, setActual] = useState(initial.actual);
+  const [snapshot, setSnapshot] = useState(initial.snapshot);
+  const [acceptedLoads, setAcceptedLoads] = useState(initial.acceptedLoads);
   const [notes, setNotes] = useState(initial.notes);
   const [notesOpen, showNotes] = useState(false);
   const [selectedSeries, selectSeries] = useState<number | null>(null);
@@ -408,13 +512,20 @@ export default function App() {
   }
   const exercise = routine[active],
     sets = log[active];
+  function targetActual(index: number) {
+    const target = exercise.targets?.[index];
+    return target
+      ? {
+          kg:
+            target.weightGrams === null
+              ? ""
+              : String(target.weightGrams / 1000),
+          rir: target.rir === null ? "" : String(target.rir),
+        }
+      : { kg: String(exercise.kg), rir: String(exercise.rir) };
+  }
   function actualFor(index: number) {
-    return (
-      actual[active][index] ?? {
-        kg: String(exercise.kg),
-        rir: String(exercise.rir),
-      }
-    );
+    return actual[active][index] ?? targetActual(index);
   }
   function changeActual(index: number, field: "kg" | "rir", raw: string) {
     const value = raw.replace(",", ".");
@@ -440,11 +551,14 @@ export default function App() {
       save(sets.map((reps, i) => (i === selectedSeries ? value : reps)));
     else set(value);
   }
-  const complete = log.every((row) => row.length === 3),
+  const complete = log.every(
+      (row, i) => row.length === routine[i]?.seriesCount,
+    ),
     started = !!start;
   const logged = log.flat().length,
-    target = routine.reduce((acc, item) => acc + item.ghost.length, 0);
+    target = routine.reduce((acc, item) => acc + item.seriesCount, 0);
   useEffect(() => {
+    if (plannedMode && !sessionKey) return;
     try {
       write(
         JSON.stringify({
@@ -458,13 +572,20 @@ export default function App() {
           active,
           drafts,
           end,
+          complete,
+          snapshot,
+          acceptedLoads,
         }),
+        sessionKey,
       );
       queueMicrotask(() => fail(false));
     } catch {
       queueMicrotask(() => fail(true));
     }
   }, [
+    plannedMode,
+    sessionKey,
+    complete,
     start,
     paused,
     excluded,
@@ -475,6 +596,8 @@ export default function App() {
     active,
     drafts,
     end,
+    snapshot,
+    acceptedLoads,
   ]);
   const seconds = Math.max(
     0,
@@ -490,7 +613,10 @@ export default function App() {
     }
     const time = timestamp();
     tick(time);
-    if (!start) begin(time);
+    if (!start) {
+      if (scheduled) setSnapshot(scheduled);
+      begin(time);
+    }
     if (paused) {
       exclude(excluded + time - paused);
       if (end) rest(end + time - paused);
@@ -498,7 +624,6 @@ export default function App() {
     }
     choose(i);
     open(null);
-    pick(today);
     go(1);
   }
   function reset() {
@@ -507,32 +632,63 @@ export default function App() {
     pause(0);
     exclude(0);
     rest(0);
-    update(emptyLog());
-    setActual(initialSession().actual);
-    setNotes(initialSession().notes);
+    update(emptyLog(routine));
+    setSnapshot(null);
+    setAcceptedLoads({});
+    setActual(initialSession(routine).actual);
+    setNotes(initialSession(routine).notes);
     showNotes(false);
-    setDrafts(initialReps());
+    setDrafts(initialReps(routine));
     choose(0);
     open(null);
-    pick(today);
     go(0);
   }
-  const nextPending = log.findIndex((row, i) => i > active && row.length < 3);
-  const firstPending = log.findIndex((row) => row.length < 3);
+  const nextPending = log.findIndex(
+    (row, i) => i > active && row.length < routine[i].seriesCount,
+  );
+  const firstPending = log.findIndex(
+    (row, i) => row.length < routine[i].seriesCount,
+  );
   const resumeIndex =
-    sets.length < 3 || firstPending < 0
+    sets.length < exercise.seriesCount || firstPending < 0
       ? active
       : nextPending >= 0
         ? nextPending
         : firstPending;
-  const finishedExercises = log.filter((row) => row.length === 3).length;
+  const finishedExercises = log.filter(
+    (row, i) => row.length === routine[i].seriesCount,
+  ).length;
+  const suggestions =
+    finish && scheduled && plannedDay?.cycle.progression
+      ? scheduled.exercises.flatMap((item, i) => {
+          if (!item.id) return [];
+          const records = (log[i] ?? []).map((count, index) => {
+            const target = item.targets[index];
+            return {
+              ...asPerformance(count, actual[i]?.[index], target),
+              targetId: target.id,
+              id: target.id,
+              kind: target.kind,
+              recordedAt: new Date(finish).toISOString(),
+            };
+          });
+          const suggestion = suggestDoubleProgression(
+            plannedDay.cycle.progression!,
+            item.targets,
+            records,
+          );
+          return suggestion
+            ? [{ id: item.id, name: item.name, ...suggestion }]
+            : [];
+        })
+      : [];
   const comparisons = log.map((row, i) =>
     comparePerformance(row, routine[i], actual[i]),
   );
   const prs = comparisons.filter((comparison) => comparison.record).length;
   const wins = comparisons.filter(
     (comparison, i) =>
-      log[i].length === routine[i].ghost.length && comparison.percent > 0,
+      log[i].length === routine[i].seriesCount && comparison.percent > 0,
   ).length;
   function save(row: number[]) {
     update(log.map((old, i) => (i === active ? row : old)));
@@ -544,7 +700,7 @@ export default function App() {
     showDetails(false);
   }
   const left = Math.max(0, Math.ceil((end - now) / 1000)),
-    done = sets.length === 3;
+    done = sets.length === exercise.seriesCount;
   useEffect(() => {
     if (!running || paused) return;
     const id = setInterval(() => tick(timestamp()), 500);
@@ -556,23 +712,20 @@ export default function App() {
   const planned = weeks * days.length;
   const count = (week - 1) * days.length + Number(complete && !!finish);
   const workout = page === 1;
-  const [today] = useState(() =>
-      shift(new Date(initial.start || timestamp()), 0),
-    ),
-    [date, changeDate] = useState(today);
   const [dateWidth, setDateWidth] = useState(0);
   const [dateSlide] = useState(() => new Animated.Value(0));
   const draggingDates = useRef(false);
-  function settleDates(step: number) {
+  const suppressDatePressUntil = useRef(0);
+  function settleDates(weeksToMove: number) {
     draggingDates.current = false;
     Animated.timing(dateSlide, {
-      toValue: (-step * dateWidth) / 7,
+      toValue: -weeksToMove * dateWidth,
       duration: 210,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: Platform.OS !== "web",
     }).start(({ finished }) => {
       if (!finished) return;
-      if (step) pick(shift(date, step));
+      if (weeksToMove) pick(shift(date, weeksToMove * 7));
       dateSlide.setValue(0);
     });
   }
@@ -581,17 +734,99 @@ export default function App() {
     if (workout) minimizeFromTop.current = true;
   }
   const touch = useRef<[number, number] | null>(null);
-  const offset = diff(date, today),
-    preview = page === 0 && offset !== 0;
-  const cycleWeek = week + Math.floor(offset / 7),
-    inCycle = cycleWeek >= 1 && cycleWeek <= weeks;
-  const dayIndex = ((offset % 7) + 7) % 7;
-  const plan = inCycle
-    ? ({ 0: "Push", 2: "Pull", 4: "Legs" } as Record<number, string>)[dayIndex]
-    : undefined;
-  function pick(d: Date) {
+  const offset = diff(date, today);
+  const preview = !plannedMode && page === 0 && offset !== 0;
+  const demoKind = (distance: number) =>
+    distance >= -14 && distance < 28
+      ? ({ 0: "Push", 2: "Pull", 4: "Legs" } as Record<number, string>)[
+          ((distance % 7) + 7) % 7
+        ]
+      : undefined;
+  const cycleWeek = plannedMode
+    ? plannedDay?.week
+    : week + Math.floor(offset / 7);
+  const inCycle = plannedMode
+    ? !!plannedDay
+    : (cycleWeek ?? 0) >= 1 && (cycleWeek ?? 0) <= weeks;
+  const plan = plannedMode ? scheduled?.name : demoKind(offset);
+  const routineName = scheduled?.name ?? "Push";
+  function loadSession(
+    workout: ScheduledWorkout | undefined,
+    usePlan: boolean,
+  ) {
+    const next =
+      usePlan && !workout
+        ? initialSession(displayRoutine())
+        : restore(
+            displayRoutine(workout),
+            workout ? workoutStorageKey(workout) : undefined,
+          );
+    begin(next.start);
+    pause(next.paused);
+    exclude(next.excluded);
+    finishAt(next.finish);
+    update(next.log);
+    setSnapshot(next.snapshot);
+    setAcceptedLoads(next.acceptedLoads);
+    setActual(next.actual);
+    setNotes(next.notes);
+    setDrafts(next.drafts);
+    select(next.active);
+    rest(next.end);
+    tick(timestamp());
+    selectSeries(null);
+    showNotes(false);
+  }
+  function pick(d: Date, nextAgenda = agenda) {
+    const nextDay = nextAgenda.dates.get(dateKey(d));
+    const next = prepareScheduledWorkout(nextDay, dateKey(d), nextAgenda.dates);
+    if (
+      next?.id !== scheduled?.id ||
+      nextAgenda.cycles.length > 0 !== plannedMode
+    )
+      loadSession(next, nextAgenda.usesPlanning);
+    if (nextAgenda !== agenda) setAgenda(nextAgenda);
     changeDate(d);
     showDetails(false);
+  }
+  function dayInfo(d: Date) {
+    const distance = diff(d, today);
+    const workout = agenda.dates.get(dateKey(d))?.workout;
+    const name = plannedMode ? workout?.name : demoKind(distance);
+    const color =
+      name === "Pull" ? "#7653b6" : name === "Legs" ? "#b66b23" : "#007b6f";
+    if (!name) return undefined;
+    if (!plannedMode)
+      return {
+        name,
+        color,
+        status:
+          distance < 0 || (distance === 0 && finish && complete)
+            ? ("complete" as const)
+            : distance === 0 && finish
+              ? ("partial" as const)
+              : ("planned" as const),
+      };
+    if (!workout) return undefined;
+    let stored: { finish?: number; complete?: boolean; start?: number } | null =
+      null;
+    try {
+      stored = JSON.parse(read(workoutStorageKey(workout)) || "null");
+    } catch {}
+    const isCurrent = workout.id === scheduled?.id;
+    const closed = isCurrent ? finish : stored?.finish;
+    const closedComplete = isCurrent ? complete : stored?.complete;
+    return {
+      name,
+      color,
+      status: closed
+        ? closedComplete
+          ? ("complete" as const)
+          : ("partial" as const)
+        : (isCurrent ? start : stored?.start)
+          ? ("active" as const)
+          : ("planned" as const),
+    };
   }
   const dateTitle =
     offset === 0
@@ -626,20 +861,42 @@ export default function App() {
     if (done) {
       if (complete) open("finish");
       else {
-        const next = log.findIndex((row, i) => i > active && row.length < 3);
-        choose(next < 0 ? log.findIndex((row) => row.length < 3) : next);
+        const next = log.findIndex(
+          (row, i) => i > active && row.length < routine[i].seriesCount,
+        );
+        choose(
+          next < 0
+            ? log.findIndex((row, i) => row.length < routine[i].seriesCount)
+            : next,
+        );
       }
       return;
     }
     const entry = actualFor(sets.length);
-    if (!entry.kg || !entry.rir || !Number.isFinite(Number(entry.kg))) {
+    if (
+      !scheduled &&
+      (!entry.kg || !entry.rir || !Number.isFinite(Number(entry.kg)))
+    ) {
       selectSeries(sets.length);
       return;
+    }
+    if (scheduled) {
+      setActual((old) =>
+        old.map((row, i) =>
+          i === active ? { ...row, [sets.length]: entry } : row,
+        ),
+      );
     }
     save([...sets, n]);
     selectSeries(null);
     tick(timestamp());
-    rest(sets.length === 2 ? 0 : timestamp() + 150000);
+    if (scheduled && sets.length + 1 < exercise.seriesCount)
+      set(firstReps(exercise, sets.length + 1));
+    rest(
+      sets.length + 1 === exercise.seriesCount
+        ? 0
+        : timestamp() + exercise.restSeconds * 1000,
+    );
   }
   return (
     <SafeAreaProvider>
@@ -690,7 +947,7 @@ export default function App() {
                     style={[s.bold, { textAlign: "center", marginBottom: 14 }]}
                   >
                     {sheet === "menu"
-                      ? "Push · " + clock
+                      ? routineName + " · " + clock
                       : sheet === "finish"
                         ? "Finalizar entrenamiento"
                         : sheet === "reset"
@@ -836,6 +1093,7 @@ export default function App() {
           <View
             style={s.wrap}
             onTouchStart={({ nativeEvent: e }) => {
+              suppressDatePressUntil.current = 0;
               touch.current =
                 page < 2 && !sheet && e.touches.length === 1
                   ? [e.touches[0].pageX, e.touches[0].pageY]
@@ -846,10 +1104,13 @@ export default function App() {
               if (!draggingDates.current || !start) return;
               const dx = e.pageX - start[0];
               const dy = e.pageY - start[1];
-              if (Math.abs(dx) > Math.abs(dy) * 1.6)
+              if (Math.abs(dx) > Math.abs(dy) * 1.6) {
+                if (Math.abs(dx) > 10)
+                  suppressDatePressUntil.current = timestamp() + 350;
                 dateSlide.setValue(
                   Math.max(-dateWidth, Math.min(dateWidth, dx)),
                 );
+              }
             }}
             onTouchCancel={() => {
               touch.current = null;
@@ -875,22 +1136,18 @@ export default function App() {
               }
               const swipe =
                 Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.6;
+              const step = dx < 0 ? 1 : -1;
               if (draggingDates.current) {
-                const horizontal = Math.abs(dx) > Math.abs(dy) * 1.6;
-                const step =
-                  horizontal && dateWidth
-                    ? Math.max(
-                        -7,
-                        Math.min(7, Math.round((-dx * 7) / dateWidth)),
-                      )
-                    : 0;
-                settleDates(step);
+                if (Math.abs(dx) > 10 || Math.abs(dy) > 10)
+                  suppressDatePressUntil.current = timestamp() + 350;
+                settleDates(swipe ? step : 0);
                 return;
               }
               if (!swipe || Math.abs(dx) <= 55) return;
-              const step = dx < 0 ? 1 : -1;
-              if (!workout) pick(shift(date, step));
-              else if (routine[active + step]) choose(active + step);
+              if (!workout) {
+                suppressDatePressUntil.current = timestamp() + 350;
+                settleDates(step);
+              } else if (routine[active + step]) choose(active + step);
             }}
           >
             <ScrollView
@@ -959,9 +1216,13 @@ export default function App() {
                   {!workout && (
                     <Text style={s.small}>
                       {page === 2
-                        ? "Datos de ejemplo"
+                        ? plannedMode
+                          ? ""
+                          : "Datos de ejemplo"
                         : page === 0
-                          ? "Ciclo 2 · PPL"
+                          ? plannedMode
+                            ? (plannedDay?.cycle.name ?? "")
+                            : "Ciclo 2 · PPL"
                           : ""}
                     </Text>
                   )}
@@ -972,6 +1233,7 @@ export default function App() {
                       today={today}
                       date={date}
                       onChange={pick}
+                      dayInfo={dayInfo}
                       title={dateTitle}
                     />
                   </View>
@@ -993,7 +1255,12 @@ export default function App() {
                           month: "long",
                           year: "numeric",
                         }) +
-                        (inCycle ? " · Semana " + cycleWeek + " de 6" : "")}
+                        (inCycle
+                          ? " · Semana " +
+                            cycleWeek +
+                            " de " +
+                            (plannedDay?.cycle.weeks ?? weeks)
+                          : "")}
                   </Text>
                 )}
               </View>
@@ -1004,6 +1271,7 @@ export default function App() {
                     onLayout={(e) => setDateWidth(e.nativeEvent.layout.width)}
                     onTouchStart={() => {
                       dateSlide.stopAnimation();
+                      dateSlide.setValue(0);
                       draggingDates.current = true;
                     }}
                   >
@@ -1019,31 +1287,16 @@ export default function App() {
                       ]}
                     >
                       {Array.from({ length: 21 }, (_, i) => {
-                        const d = shift(date, i - 10),
-                          chosen = d.getDate() === date.getDate(),
-                          distance = diff(d, today);
-                        const slot = ((distance % 7) + 7) % 7;
-                        const kind =
-                          distance >= -14 && distance < 28
-                            ? (
-                                { 0: "Push", 2: "Pull", 4: "Legs" } as Record<
-                                  number,
-                                  string
-                                >
-                              )[slot]
-                            : undefined;
-                        const color =
-                          kind === "Push"
-                            ? "#007b6f"
-                            : kind === "Pull"
-                              ? "#7653b6"
-                              : "#b66b23";
-                        const completedDay =
-                          !!kind &&
-                          (distance < 0 ||
-                            (distance === 0 && !!finish && complete));
-                        const partialDay =
-                          distance === 0 && !!finish && !complete;
+                        const d = shift(
+                            date,
+                            i - 7 - ((date.getDay() + 6) % 7),
+                          ),
+                          chosen = diff(d, date) === 0;
+                        const info = dayInfo(d);
+                        const kind = info?.name;
+                        const color = info?.color;
+                        const completedDay = info?.status === "complete";
+                        const partialDay = info?.status === "partial";
                         return (
                           <Pressable
                             key={i}
@@ -1059,10 +1312,32 @@ export default function App() {
                                     ? ", completado"
                                     : partialDay
                                       ? ", sesión parcial"
-                                      : ", previsto")
+                                      : info?.status === "active"
+                                        ? ", en curso"
+                                        : ", previsto")
                                 : undefined
                             }
-                            onPress={() => pick(d)}
+                            onTouchEnd={({ nativeEvent: e }) => {
+                              const start = touch.current;
+                              const point = e.changedTouches[0];
+                              if (
+                                Platform.OS === "web" &&
+                                start &&
+                                Math.hypot(
+                                  point.pageX - start[0],
+                                  point.pageY - start[1],
+                                ) < 10 &&
+                                timestamp() >= suppressDatePressUntil.current
+                              ) {
+                                suppressDatePressUntil.current =
+                                  timestamp() + 350;
+                                pick(d);
+                              }
+                            }}
+                            onPress={() => {
+                              if (timestamp() >= suppressDatePressUntil.current)
+                                pick(d);
+                            }}
                             style={{
                               flex: 1,
                               borderRadius: 22,
@@ -1071,7 +1346,7 @@ export default function App() {
                               gap: 6,
                               backgroundColor: chosen
                                 ? mint
-                                : distance === 0
+                                : diff(d, today) === 0
                                   ? "#d4f1ed"
                                   : "transparent",
                             }}
@@ -1151,51 +1426,63 @@ export default function App() {
                       style={[
                         s.row,
                         {
-                          justifyContent: "flex-start",
+                          justifyContent: "space-between",
                           gap: 8,
-                          flexWrap: "wrap",
                         },
                       ]}
                     >
-                      <Text style={[s.title, { fontSize: 40, marginTop: 5 }]}>
+                      <Text
+                        style={[
+                          s.title,
+                          { fontSize: 40, marginTop: 5, flex: 1, minWidth: 0 },
+                        ]}
+                      >
                         {plan ?? (inCycle ? "Descanso" : "Sin sesión")}
                       </Text>
-                      {!preview && plan === "Push" && !finish && (
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={() => resume(resumeIndex)}
-                          style={[
-                            s.row,
-                            {
-                              minHeight: 44,
-                              paddingHorizontal: 13,
-                              borderRadius: 22,
-                              backgroundColor: "#d4f3ec",
-                            },
-                          ]}
-                        >
-                          <Play size={14} color={mint} fill={mint} />
-                          <Text
+                      {!preview &&
+                        (scheduled || plan === "Push") &&
+                        !finish && (
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() => resume(resumeIndex)}
                             style={[
-                              s.small,
-                              { color: mint, fontWeight: "600" },
+                              s.row,
+                              {
+                                minHeight: 44,
+                                flexShrink: 0,
+                                paddingHorizontal: 13,
+                                borderRadius: 22,
+                                backgroundColor: "#d4f3ec",
+                              },
                             ]}
                           >
-                            {running ? "Reanudar" : "Iniciar"}
-                          </Text>
-                        </Pressable>
-                      )}
+                            <Play size={14} color={mint} fill={mint} />
+                            <Text
+                              style={[
+                                s.small,
+                                { color: mint, fontWeight: "600" },
+                              ]}
+                            >
+                              {running ? "Reanudar" : "Iniciar"}
+                            </Text>
+                          </Pressable>
+                        )}
                     </View>
                     <Text style={[s.small, { fontSize: 17 }]}>
-                      {plan === "Push"
-                        ? "Pecho, hombro y tríceps"
-                        : plan === "Pull"
-                          ? "Espalda y bíceps"
-                          : plan === "Legs"
-                            ? "Piernas y glúteos"
-                            : inCycle
-                              ? "Día libre de entrenamiento"
-                              : "No hay entrenamiento programado"}
+                      {scheduled
+                        ? scheduled.exercises.length +
+                          " ejercicios · " +
+                          target +
+                          " series"
+                        : plan === "Push"
+                          ? "Pecho, hombro y tríceps"
+                          : plan === "Pull"
+                            ? "Espalda y bíceps"
+                            : plan === "Legs"
+                              ? "Piernas y glúteos"
+                              : inCycle
+                                ? "Día libre de entrenamiento"
+                                : "No hay entrenamiento programado"}
                     </Text>
                     {!preview && started && (
                       <View style={{ marginTop: 20 }}>
@@ -1227,7 +1514,7 @@ export default function App() {
                         )}
                       </View>
                     )}
-                    {!preview && !!finish && (
+                    {!plannedMode && !preview && !!finish && (
                       <Pressable
                         accessibilityRole="button"
                         onPress={() => open("reset")}
@@ -1243,7 +1530,7 @@ export default function App() {
                         </Text>
                       </Pressable>
                     )}
-                    {plan === "Push" ? (
+                    {scheduled || plan === "Push" ? (
                       <View
                         style={[
                           s.card,
@@ -1310,18 +1597,17 @@ export default function App() {
                               ]}
                             >
                               {!preview && started
-                                ? `${log[i].length}/${item.ghost.length}`
-                                : item.ghost.length}
+                                ? `${log[i].length}/${item.seriesCount}`
+                                : item.seriesCount}
                             </Text>
-                            {!preview &&
-                              log[i].length === item.ghost.length && (
-                                <View
-                                  accessible
-                                  accessibilityLabel="Ejercicio completado"
-                                >
-                                  <Check size={16} color={mint} />
-                                </View>
-                              )}
+                            {!preview && log[i].length === item.seriesCount && (
+                              <View
+                                accessible
+                                accessibilityLabel="Ejercicio completado"
+                              >
+                                <Check size={16} color={mint} />
+                              </View>
+                            )}
                           </Pressable>
                         ))}
                       </View>
@@ -1371,7 +1657,69 @@ export default function App() {
                 </>
               )}
               {page === 3 && <Routines />}
-              {page === 2 && (
+              {page === 2 && plannedMode && (
+                <View style={s.card}>
+                  <Text style={s.tag}>CICLOS GUARDADOS</Text>
+                  {agenda.cycles.map((cycle) => {
+                    const workouts = [...agenda.dates.entries()].filter(
+                      ([, day]) => day.workout && day.cycle.id === cycle.id,
+                    );
+                    const completed = workouts.filter(
+                      ([key]) =>
+                        dayInfo(new Date(key + "T12:00:00"))?.status ===
+                        "complete",
+                    ).length;
+                    return (
+                      <View key={cycle.id} style={{ paddingVertical: 8 }}>
+                        <Text style={s.bold}>{cycle.name}</Text>
+                        <Text style={s.small}>
+                          {completed} de {workouts.length} sesiones completadas
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+              {page === 2 && suggestions.length > 0 && (
+                <View style={s.card}>
+                  <Text style={s.tag}>DOBLE PROGRESIÓN</Text>
+                  {suggestions.map((item) => (
+                    <View key={item.id} style={{ paddingVertical: 8, gap: 5 }}>
+                      <Text style={s.bold}>{item.name}</Text>
+                      <Text style={s.small}>
+                        {format(item.previousWeightGrams / 1000)} →{" "}
+                        {format(item.suggestedWeightGrams / 1000)} kg
+                      </Text>
+                      {acceptedLoads[item.id] === item.suggestedWeightGrams ? (
+                        <Text style={s.previous}>
+                          Confirmado para las próximas sesiones
+                        </Text>
+                      ) : (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() =>
+                            setAcceptedLoads((old) => ({
+                              ...old,
+                              [item.id]: item.suggestedWeightGrams,
+                            }))
+                          }
+                          style={{
+                            minHeight: 44,
+                            justifyContent: "center",
+                            alignSelf: "flex-start",
+                          }}
+                        >
+                          <Text style={[s.bold, { color: mint }]}>
+                            Aplicar {format(item.suggestedWeightGrams / 1000)}{" "}
+                            kg
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  ))}
+                </View>
+              )}
+              {page === 2 && !plannedMode && (
                 <>
                   <LinearGradient
                     colors={["#cbf3ea", "#e2f1fa", "#e6dffa"]}
@@ -1446,8 +1794,41 @@ export default function App() {
                     ]}
                   >
                     <Text style={[s.small, { flex: 1 }]}>
-                      Objetivo · {exercise.range} reps · RIR {exercise.rir} ·{" "}
-                      {format(exercise.kg)} kg
+                      {exercise.targets?.length
+                        ? (() => {
+                            const goal =
+                              exercise.targets[
+                                selectedSeries ??
+                                  Math.min(
+                                    sets.length,
+                                    exercise.seriesCount - 1,
+                                  )
+                              ];
+                            return [
+                              "Objetivo",
+                              (goal.minReps === goal.maxReps
+                                ? goal.minReps
+                                : goal.minReps + "–" + goal.maxReps) + " reps",
+                              goal.rir === null
+                                ? ""
+                                : "RIR " +
+                                  goal.rir +
+                                  (goal.maxRir && goal.maxRir > goal.rir
+                                    ? "–" + goal.maxRir
+                                    : ""),
+                              goal.weightGrams === null
+                                ? ""
+                                : format(goal.weightGrams / 1000) + " kg",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ");
+                          })()
+                        : [
+                            "Objetivo",
+                            exercise.range + " reps",
+                            "RIR " + exercise.rir,
+                            format(exercise.kg) + " kg",
+                          ].join(" · ")}
                     </Text>
                     <Pressable
                       accessibilityRole="button"
@@ -1507,7 +1888,7 @@ export default function App() {
                           </Text>
                         ))}
                       </View>
-                      {item.ghost.map((_, i) => {
+                      {Array.from({ length: item.seriesCount }, (_, i) => {
                         const current =
                           workout && !finish && i === log[j].length;
                         const value = log[j][i] ?? (current ? n : undefined);
@@ -1595,7 +1976,7 @@ export default function App() {
                                           changeActual(
                                             i,
                                             field,
-                                            String(exercise[field]),
+                                            targetActual(i)[field],
                                           );
                                       }}
                                       style={{
@@ -1615,60 +1996,74 @@ export default function App() {
                                     {value === undefined
                                       ? "—"
                                       : field === "kg"
-                                        ? entry.kg.replace(".", ",")
-                                        : entry.rir}
+                                        ? entry.kg.replace(".", ",") || "—"
+                                        : entry.rir || "—"}
                                   </Text>
                                 ),
                               )}
                             </Pressable>
-                            <View
-                              accessible
-                              accessibilityLabel={`Sesión anterior, serie ${i + 1}: ${item.ghost[i]} repeticiones con ${format(item.kg)} kilos`}
-                              style={[
-                                s.row,
-                                {
-                                  minHeight: 25,
-                                  paddingBottom: 3,
-                                  borderBottomWidth:
-                                    i < item.ghost.length - 1
-                                      ? StyleSheet.hairlineWidth
-                                      : 0,
-                                  borderBottomColor: "#dfe5e9",
-                                },
-                              ]}
-                            >
+                            {!!item.ghost.length && (
                               <View
-                                style={[s.column, { alignItems: "center" }]}
+                                accessible
+                                accessibilityLabel={`Sesión anterior, serie ${i + 1}: ${item.ghost[i]} repeticiones con ${item.ghostDetails ? (item.ghostDetails[i].weightGrams === null ? "carga sin registrar" : format(item.ghostDetails[i].weightGrams! / 1000) + " kilos") : format(item.kg) + " kilos"}`}
+                                style={[
+                                  s.row,
+                                  {
+                                    minHeight: 25,
+                                    paddingBottom: 3,
+                                    borderBottomWidth:
+                                      i < item.ghost.length - 1
+                                        ? StyleSheet.hairlineWidth
+                                        : 0,
+                                    borderBottomColor: "#dfe5e9",
+                                  },
+                                ]}
                               >
-                                <History
-                                  size={13}
-                                  strokeWidth={1.7}
-                                  color="#697383"
-                                />
+                                <View
+                                  style={[s.column, { alignItems: "center" }]}
+                                >
+                                  <History
+                                    size={13}
+                                    strokeWidth={1.7}
+                                    color="#697383"
+                                  />
+                                </View>
+                                <Text
+                                  style={[s.cell, s.previous, { fontSize: 12 }]}
+                                >
+                                  {item.ghost[i]}
+                                </Text>
+                                <Text
+                                  style={[s.cell, s.previous, { fontSize: 12 }]}
+                                >
+                                  {item.ghostDetails?.[i]?.rir ?? "—"}
+                                </Text>
+                                <Text
+                                  style={[s.cell, s.previous, { fontSize: 12 }]}
+                                >
+                                  {item.ghostDetails
+                                    ? item.ghostDetails[i].weightGrams === null
+                                      ? "—"
+                                      : format(
+                                          item.ghostDetails[i].weightGrams! /
+                                            1000,
+                                        )
+                                    : format(item.kg)}
+                                </Text>
                               </View>
-                              <Text
-                                style={[s.cell, s.previous, { fontSize: 12 }]}
-                              >
-                                {item.ghost[i]}
-                              </Text>
-                              <Text
-                                style={[s.cell, s.previous, { fontSize: 12 }]}
-                              >
-                                —
-                              </Text>
-                              <Text
-                                style={[s.cell, s.previous, { fontSize: 12 }]}
-                              >
-                                {format(item.kg)}
-                              </Text>
-                            </View>
+                            )}
                           </View>
                         );
                       })}
                     </View>
                   );
                 })()}
-              {workout && done && <GhostResult {...comparisons[active]} />}
+              {workout &&
+                done &&
+                !!exercise.ghost.length &&
+                !!comparisons[active].metric && (
+                  <GhostResult {...comparisons[active]} />
+                )}
             </ScrollView>
             {workout && !finish && (!done || editingSaved) && (
               <View style={{ alignItems: "center", gap: 10 }}>
@@ -1761,7 +2156,7 @@ export default function App() {
                 </View>
               )
             )}
-            {page === 2 && !!finish && (
+            {page === 2 && !plannedMode && !!finish && (
               <Pressable
                 style={{ alignSelf: "center", padding: 12 }}
                 onPress={() => open("reset")}
@@ -1781,7 +2176,8 @@ export default function App() {
                     accessibilityRole="button"
                     accessibilityState={{ selected: page === id }}
                     onPress={() => {
-                      if (id === 0) pick(today);
+                      if (id === 0) pick(today, readAgenda());
+                      else if (id === 2 && page === 3) pick(date, readAgenda());
                       go(id);
                     }}
                     style={[

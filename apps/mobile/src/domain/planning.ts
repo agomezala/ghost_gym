@@ -1,5 +1,7 @@
 import type {
+  CycleProgression,
   LocalDate,
+  RecordedSet,
   PlannedWorkout,
   ProgressionTemplate,
   SetTarget,
@@ -10,39 +12,23 @@ export const progressionTemplates: {
   id: ProgressionTemplate;
   label: string;
   summary: string;
-  count: string;
-  min: string;
-  max: string;
-  rir: string;
 }[] = [
   {
     id: "manual",
     label: "Básica",
-    summary: "Tú defines todos los objetivos.",
-    count: "3",
-    min: "8",
-    max: "12",
-    rir: "2",
+    summary: "Mantiene los objetivos de la rutina.",
   },
   {
     id: "double",
     label: "Doble progresión",
     summary:
-      "Empieza con 3 × 6–10 a RIR 2. Cuando completes el máximo en todas las series, puedes subir el peso.",
-    count: "3",
-    min: "6",
-    max: "10",
-    rir: "2",
+      "Sugiere una subida cuando completas el máximo de reps en todas las series de trabajo con el RIR indicado.",
   },
   {
     id: "undulating",
     label: "Ondulante",
     summary:
-      "Alterna cada semana entre el rango base y dos repeticiones menos. El peso indicado es de referencia.",
-    count: "3",
-    min: "8",
-    max: "12",
-    rir: "2",
+      "En las semanas pares reduce el rango en dos reps y sube el peso base según el porcentaje elegido.",
   },
 ];
 
@@ -92,11 +78,11 @@ export function workoutsForWeek(
 
 export function targetForWeek(
   target: SetTarget,
-  progression: ProgressionTemplate | undefined,
+  progression: CycleProgression,
   week: number,
 ): SetTarget {
   if (
-    progression !== "undulating" ||
+    progression.kind !== "undulating" ||
     week % 2 !== 0 ||
     target.kind === "warmup"
   )
@@ -105,5 +91,45 @@ export function targetForWeek(
     ...target,
     minReps: Math.max(1, target.minReps - 2),
     maxReps: Math.max(1, target.maxReps - 2),
+    weightGrams:
+      target.weightGrams === null
+        ? null
+        : Math.round(
+            target.weightGrams *
+              (1 + progression.heavyWeekIncreasePercent / 100),
+          ),
+  };
+}
+
+// The caller supplies the targets and sets from one finished occurrence of the exercise.
+export function suggestDoubleProgression(
+  progression: CycleProgression,
+  targets: readonly SetTarget[],
+  records: readonly RecordedSet[],
+) {
+  if (progression.kind !== "double" || progression.incrementGrams <= 0)
+    return null;
+  const workingTargets = targets.filter((target) => target.kind === "working");
+  if (!workingTargets.length) return null;
+  const byTarget = new Map(records.map((record) => [record.targetId, record]));
+  const first = byTarget.get(workingTargets[0].id);
+  if (!first?.weightGrams) return null;
+  const weightGrams = first.weightGrams;
+  if (
+    !workingTargets.every((target) => {
+      const record = byTarget.get(target.id);
+      return (
+        record?.kind === "working" &&
+        record.weightGrams === weightGrams &&
+        record.reps >= target.maxReps &&
+        (target.rir === null ||
+          (record.rir !== null && record.rir >= target.rir))
+      );
+    })
+  )
+    return null;
+  return {
+    previousWeightGrams: weightGrams,
+    suggestedWeightGrams: weightGrams + progression.incrementGrams,
   };
 }
