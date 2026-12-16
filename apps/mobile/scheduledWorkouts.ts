@@ -33,6 +33,8 @@ export type ScheduledExercise = {
 };
 export type ScheduledWorkout = {
   id: string;
+  routineId?: string;
+  color?: string;
   name: string;
   exercises: ScheduledExercise[];
 };
@@ -68,8 +70,14 @@ export function readAgenda() {
   const dates = buildSchedule(library, workouts);
   for (const entry of library.retainedWorkouts ?? []) {
     const { date, day } = entry;
-    dates.set(date, day);
-    if (day.workout) workouts.set(day.workout.id, entry);
+    const workout = day.workout;
+    if (!workout) continue;
+    const color =
+      library.routines?.find((routine) => routine.id === workout.routineId)
+        ?.color ?? workout.color;
+    const retained = { ...day, workout: { ...workout, color } };
+    dates.set(date, retained);
+    workouts.set(workout.id, { date, day: retained });
   }
   const cycles = new Map(
     (library.cycles ?? []).map((cycle) => [cycle.id, cycle]),
@@ -123,10 +131,13 @@ function buildSchedule(
         if (!dates.get(key)?.workout) dates.set(key, { cycle, week });
       }
       for (const workout of workoutsForWeek(cycle, week)) {
-        const version = library.routines
-          ?.find((r) => r.id === workout.routineId)
-          ?.versions.find((v) => v.id === workout.routineVersionId);
-        if (!version?.exercises.length) continue;
+        const routine = library.routines?.find(
+          (r) => r.id === workout.routineId,
+        );
+        const version = routine?.versions.find(
+          (v) => v.id === workout.routineVersionId,
+        );
+        if (!routine || !version?.exercises.length) continue;
         const progression =
           cycle.progression ??
           (version.progression === "undulating"
@@ -137,6 +148,8 @@ function buildSchedule(
           week,
           workout: {
             id: workout.id,
+            routineId: routine.id,
+            color: routine.color,
             name: version.name,
             exercises: version.exercises.map((row) => ({
               id: row.id,

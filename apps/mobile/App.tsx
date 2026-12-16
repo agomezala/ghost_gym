@@ -1,3 +1,8 @@
+import WorkoutDayMark, {
+  workoutStatusLabel,
+  type WorkoutDayInfo,
+} from "./WorkoutDayMark";
+import { routineColor } from "./routineColors";
 import ProgressOverview from "./ProgressOverview";
 import { suggestDoubleProgression } from "./src/domain/planning";
 import {
@@ -669,12 +674,11 @@ export default function App() {
     changeDate(d);
     showDetails(false);
   }
-  function dayInfo(d: Date) {
+  function dayInfo(d: Date): WorkoutDayInfo | undefined {
     const distance = diff(d, today);
     const workout = agenda.dates.get(dateKey(d))?.workout;
     const name = plannedMode ? workout?.name : demoKind(distance);
-    const color =
-      name === "Pull" ? "#7653b6" : name === "Legs" ? "#b66b23" : "#007b6f";
+    const color = routineColor(name, workout?.color);
     if (!name) return undefined;
     if (!plannedMode)
       return {
@@ -704,8 +708,10 @@ export default function App() {
           ? ("complete" as const)
           : ("partial" as const)
         : (isCurrent ? start : stored?.start)
-          ? ("active" as const)
-          : ("planned" as const),
+          ? "active"
+          : distance < 0
+            ? "missed"
+            : "planned",
     };
   }
   const dateTitle =
@@ -1147,11 +1153,7 @@ export default function App() {
                   </View>
                 ) : (
                   <Text style={s.title}>
-                    {workout
-                      ? exercise.name
-                      : page === 3
-                        ? "Plan"
-                        : "Progreso"}
+                    {workout ? exercise.name : page === 3 ? "Plan" : "Progreso"}
                   </Text>
                 )}
                 {page < 2 && (
@@ -1201,10 +1203,6 @@ export default function App() {
                           ),
                           chosen = diff(d, date) === 0;
                         const info = dayInfo(d);
-                        const kind = info?.name;
-                        const color = info?.color;
-                        const completedDay = info?.status === "complete";
-                        const partialDay = info?.status === "partial";
                         return (
                           <Pressable
                             key={i}
@@ -1214,15 +1212,10 @@ export default function App() {
                               dateStyle: "full",
                             })}
                             accessibilityHint={
-                              kind
-                                ? kind +
-                                  (completedDay
-                                    ? ", completado"
-                                    : partialDay
-                                      ? ", sesión parcial"
-                                      : info?.status === "active"
-                                        ? ", en curso"
-                                        : ", previsto")
+                              info
+                                ? info.name +
+                                  ", " +
+                                  workoutStatusLabel[info.status]
                                 : undefined
                             }
                             onTouchEnd={({ nativeEvent: e }) => {
@@ -1275,36 +1268,7 @@ export default function App() {
                             >
                               {d.getDate()}
                             </Text>
-                            <View
-                              style={{
-                                width: 14,
-                                height: 14,
-                                borderRadius: 7,
-                                alignItems: "center",
-                                justifyContent: "center",
-                                backgroundColor: kind ? color : "transparent",
-                                borderWidth: chosen && kind ? 1 : 0,
-                                borderColor: "white",
-                              }}
-                            >
-                              {completedDay ? (
-                                <Check
-                                  size={10}
-                                  strokeWidth={3}
-                                  color="white"
-                                />
-                              ) : partialDay ? (
-                                <Text
-                                  style={{
-                                    color: "white",
-                                    fontSize: 10,
-                                    lineHeight: 11,
-                                  }}
-                                >
-                                  −
-                                </Text>
-                              ) : null}
-                            </View>
+                            <WorkoutDayMark info={info} selected={chosen} />
                           </Pressable>
                         );
                       })}
@@ -1348,6 +1312,12 @@ export default function App() {
                         style={[
                           s.title,
                           { fontSize: 40, marginTop: 5, flex: 1, minWidth: 0 },
+                          !!plan && {
+                            color: routineColor(
+                              plan,
+                              plannedDay?.workout?.color,
+                            ),
+                          },
                         ]}
                       >
                         {plan ?? (inCycle ? "Descanso" : "Sin sesión")}

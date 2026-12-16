@@ -49,6 +49,7 @@ export interface RoutineExercise {
 // One routine represents a training day, such as Push or Pull.
 export interface Routine {
   readonly id: EntityId;
+  readonly color?: string;
   readonly versions: readonly RoutineVersion[];
 }
 

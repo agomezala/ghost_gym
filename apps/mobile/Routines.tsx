@@ -1,3 +1,4 @@
+import { routineColor, routineColors } from "./routineColors";
 import {
   retainRecordedWorkouts,
   type RetainedWorkout,
@@ -69,6 +70,7 @@ export default function Routines() {
   const [mode, setMode] = useState<"list" | "editor">("list");
   const [routineId, setRoutineId] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [color, setColor] = useState<string | undefined>();
   const [rows, setRows] = useState<RoutineExercise[]>([]);
   const catalog = library.exercises;
   const [exerciseSearch, searchExercise] = useState("");
@@ -88,6 +90,7 @@ export default function Routines() {
     showRowOptions(null);
     setRoutineId(item?.id ?? null);
     setName(item ? latest(item).name : "");
+    setColor(item?.color);
     setRows(item ? [...latest(item).exercises] : []);
 
     setForm(null);
@@ -193,6 +196,7 @@ export default function Routines() {
     const versions = routine?.versions ?? [];
     const updated: Routine = {
       id: routine?.id ?? id(),
+      color,
       versions: [
         ...versions,
         {
@@ -441,9 +445,19 @@ export default function Routines() {
                   onPress={() => open(item)}
                   style={[styles.card, styles.row]}
                 >
-                  <Dumbbell size={20} color={teal} />
+                  <Dumbbell
+                    size={20}
+                    color={routineColor(version.name, item.color)}
+                  />
                   <View style={styles.grow}>
-                    <Text style={styles.heading}>{version.name}</Text>
+                    <Text
+                      style={[
+                        styles.heading,
+                        { color: routineColor(version.name, item.color) },
+                      ]}
+                    >
+                      {version.name}
+                    </Text>
                     <Text style={styles.secondary}>
                       {version.exercises.length} ejercicios
                       {version.optional ? " · Opcional" : ""} · Versión{" "}
@@ -621,6 +635,45 @@ export default function Routines() {
       )}
       <View style={styles.card}>
         <Field label="Nombre de la rutina" value={name} onChange={setName} />
+        <Text style={styles.secondary}>Color de la rutina</Text>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+          {routineColors.map((option) => {
+            const selected = routineColor(name, color) === option.value;
+            return (
+              <Pressable
+                key={option.value}
+                accessibilityRole="button"
+                accessibilityLabel={option.name}
+                accessibilityState={{ selected }}
+                onPress={() => setColor(option.value)}
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderWidth: selected ? 2 : 0,
+                  borderColor: option.value,
+                }}
+              >
+                <View
+                  style={{
+                    width: 30,
+                    height: 30,
+                    borderRadius: 15,
+                    backgroundColor: option.value,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  {selected && (
+                    <Text style={{ color: "white", fontWeight: "700" }}>✓</Text>
+                  )}
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
         {routine && latest(routine).guidance && (
           <Text style={styles.secondary}>{latest(routine).guidance}</Text>
         )}

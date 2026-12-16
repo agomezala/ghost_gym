@@ -1,3 +1,7 @@
+import WorkoutDayMark, {
+  workoutStatusLabel,
+  type WorkoutDayInfo,
+} from "./WorkoutDayMark";
 import { useRef, useState } from "react";
 import {
   Platform,
@@ -28,13 +32,7 @@ export function Calendar({
   date: Date;
   today: Date;
   onChange: (d: Date) => void;
-  dayInfo?: (date: Date) =>
-    | {
-        name: string;
-        color: string;
-        status: "planned" | "active" | "complete" | "partial";
-      }
-    | undefined;
+  dayInfo?: (date: Date) => WorkoutDayInfo | undefined;
 }) {
   const tap = useRef<[number, number] | null>(null);
   function reveal() {
@@ -201,14 +199,7 @@ export function Calendar({
                         })}
                         accessibilityHint={
                           info
-                            ? info.name +
-                              (info.status === "complete"
-                                ? ", completada"
-                                : info.status === "partial"
-                                  ? ", parcial"
-                                  : info.status === "active"
-                                    ? ", en curso"
-                                    : ", prevista")
+                            ? info.name + ", " + workoutStatusLabel[info.status]
                             : undefined
                         }
                         style={{
@@ -241,36 +232,9 @@ export function Calendar({
                         >
                           {d.getDate()}
                         </Text>
-                        {info && (
-                          <View
-                            style={{
-                              position: "absolute",
-                              bottom: 0,
-                              width: 11,
-                              height: 11,
-                              borderRadius: 6,
-                              backgroundColor: info.color,
-                              alignItems: "center",
-                              justifyContent: "center",
-                            }}
-                          >
-                            <Text
-                              style={{
-                                color: "white",
-                                fontSize: 8,
-                                lineHeight: 10,
-                              }}
-                            >
-                              {info.status === "complete"
-                                ? "✓"
-                                : info.status === "partial"
-                                  ? "−"
-                                  : info.status === "active"
-                                    ? "·"
-                                    : ""}
-                            </Text>
-                          </View>
-                        )}
+                        <View style={{ position: "absolute", bottom: 0 }}>
+                          <WorkoutDayMark info={info} selected={chosen} />
+                        </View>
                       </Pressable>
                     );
                   },
