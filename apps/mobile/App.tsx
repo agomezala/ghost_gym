@@ -38,6 +38,7 @@ import {
   Timer,
   Ellipsis,
   Play,
+  Square,
   Minus,
   Plus,
   Check,
@@ -653,18 +654,6 @@ export default function App() {
     open(null);
     go(0);
   }
-  const nextPending = log.findIndex(
-    (row, i) => i > active && row.length < routine[i].seriesCount,
-  );
-  const firstPending = log.findIndex(
-    (row, i) => row.length < routine[i].seriesCount,
-  );
-  const resumeIndex =
-    sets.length < exercise.seriesCount || firstPending < 0
-      ? active
-      : nextPending >= 0
-        ? nextPending
-        : firstPending;
   const finishedExercises = log.filter(
     (row, i) => row.length === routine[i].seriesCount,
   ).length;
@@ -1492,7 +1481,12 @@ export default function App() {
                         !finish && (
                           <Pressable
                             accessibilityRole="button"
-                            onPress={() => requestWorkout(resumeIndex)}
+                            onPress={() => {
+                              if (timestamp() < suppressDatePressUntil.current)
+                                return;
+                              if (running) open(logged ? "finish" : "discard");
+                              else requestWorkout(0);
+                            }}
                             style={[
                               s.row,
                               {
@@ -1500,18 +1494,31 @@ export default function App() {
                                 flexShrink: 0,
                                 paddingHorizontal: 13,
                                 borderRadius: 22,
-                                backgroundColor: "#d4f3ec",
+                                backgroundColor: running
+                                  ? "#fcecef"
+                                  : "#d4f3ec",
                               },
                             ]}
                           >
-                            <Play size={14} color={mint} fill={mint} />
+                            {running ? (
+                              <Square
+                                size={13}
+                                color="#a83745"
+                                fill="#a83745"
+                              />
+                            ) : (
+                              <Play size={14} color={mint} fill={mint} />
+                            )}
                             <Text
                               style={[
                                 s.small,
-                                { color: mint, fontWeight: "600" },
+                                {
+                                  color: running ? "#a83745" : mint,
+                                  fontWeight: "600",
+                                },
                               ]}
                             >
-                              {running ? "Reanudar" : "Iniciar"}
+                              {running ? "Detener" : "Iniciar"}
                             </Text>
                           </Pressable>
                         )}
