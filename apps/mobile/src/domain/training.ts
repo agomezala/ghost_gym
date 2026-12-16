@@ -4,9 +4,26 @@ export type Instant = string;
 
 export type SetKind = "warmup" | "working" | "top" | "backoff";
 
+export const MUSCLE_GROUPS = [
+  "Pecho",
+  "Espalda",
+  "Hombros",
+  "Bíceps",
+  "Tríceps",
+  "Cuádriceps",
+  "Isquios",
+  "Glúteos",
+  "Gemelos",
+  "Core",
+  "Antebrazos",
+] as const;
+export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
+
 export interface Exercise {
   readonly id: EntityId;
   readonly name: string;
+  readonly primaryMuscle?: MuscleGroup;
+  readonly secondaryMuscles?: readonly MuscleGroup[];
 }
 
 export interface SetTarget {

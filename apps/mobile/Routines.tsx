@@ -1,3 +1,4 @@
+import ExerciseVault from "./ExerciseVault";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { ChevronRight, Dumbbell, Plus } from "lucide-react-native";
@@ -30,6 +31,7 @@ const latest = (routine: Routine) =>
   routine.versions[routine.versions.length - 1];
 
 export default function Routines() {
+  const [section, selectSection] = useState<"Vault" | "Rutinas">("Vault");
   const [library, setLibrary] = useState<Library>(() => {
     try {
       const stored = read(storageKey);
@@ -165,45 +167,109 @@ export default function Routines() {
     }
   }
 
+  const tabs = (
+    <View
+      style={[
+        styles.row,
+        {
+          marginTop: 14,
+          padding: 4,
+          borderRadius: 16,
+          backgroundColor: "#e7edef",
+        },
+      ]}
+    >
+      {(["Vault", "Rutinas"] as const).map((tab) => (
+        <Pressable
+          key={tab}
+          accessibilityRole="button"
+          accessibilityState={{ selected: section === tab }}
+          onPress={() => selectSection(tab)}
+          style={{
+            flex: 1,
+            minHeight: 40,
+            borderRadius: 13,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: section === tab ? "white" : "transparent",
+          }}
+        >
+          <Text style={section === tab ? styles.controlText : styles.secondary}>
+            {tab}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+  if (section === "Vault")
+    return (
+      <View>
+        {tabs}
+        <ExerciseVault
+          exercises={library.exercises}
+          onSave={(exercise, previous) => {
+            const next = {
+              ...library,
+              exercises: previous
+                ? library.exercises.map((item) =>
+                    item.id === previous ? exercise : item,
+                  )
+                : [...library.exercises, exercise],
+            };
+            try {
+              write(JSON.stringify(next), storageKey);
+              setLibrary(next);
+              setCatalog(next.exercises);
+              return true;
+            } catch {
+              return false;
+            }
+          }}
+        />
+      </View>
+    );
   if (mode === "list")
     return (
-      <View style={styles.stack}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => open()}
-          style={styles.primary}
-        >
-          <Plus size={19} color="white" />
-          <Text style={styles.primaryText}>Nueva rutina</Text>
-        </Pressable>
-        {library.routines.length ? (
-          library.routines.map((item) => {
-            const version = latest(item);
-            return (
-              <Pressable
-                accessibilityRole="button"
-                key={item.id}
-                onPress={() => open(item)}
-                style={[styles.card, styles.row]}
-              >
-                <Dumbbell size={20} color={teal} />
-                <View style={styles.grow}>
-                  <Text style={styles.heading}>{version.name}</Text>
-                  <Text style={styles.secondary}>
-                    {version.exercises.length} ejercicios · Versión{" "}
-                    {version.number}
-                  </Text>
-                </View>
-                <ChevronRight size={18} color={teal} />
-              </Pressable>
-            );
-          })
-        ) : (
-          <Text style={styles.secondary}>
-            Crea tu primera rutina para guardar los ejercicios y objetivos de un
-            día de entrenamiento.
-          </Text>
-        )}
+      <View>
+        {tabs}
+        <View style={styles.stack}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => open()}
+            style={styles.primary}
+          >
+            <Plus size={19} color="white" />
+            <Text style={styles.primaryText}>Nueva rutina</Text>
+          </Pressable>
+          {library.routines.length ? (
+            library.routines.map((item) => {
+              const version = latest(item);
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  key={item.id}
+                  onPress={() => open(item)}
+                  style={[styles.card, styles.row]}
+                >
+                  <Dumbbell size={20} color={teal} />
+                  <View style={styles.grow}>
+                    <Text style={styles.heading}>{version.name}</Text>
+                    <Text style={styles.secondary}>
+                      {version.exercises.length} ejercicios · Versión{" "}
+                      {version.number}
+                    </Text>
+                  </View>
+                  <ChevronRight size={18} color={teal} />
+                </Pressable>
+              );
+            })
+          ) : (
+            <Text style={styles.secondary}>
+              Crea tu primera rutina para guardar los ejercicios y objetivos de
+              un día de entrenamiento.
+            </Text>
+          )}
+        </View>
       </View>
     );
 
@@ -261,6 +327,32 @@ export default function Routines() {
             value={form.name}
             onChange={(value) => setForm({ ...form, name: value })}
           />
+          {!!catalog.length && (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {catalog
+                .filter(
+                  (item) =>
+                    !form.name.trim() ||
+                    item.name
+                      .toLocaleLowerCase()
+                      .includes(form.name.trim().toLocaleLowerCase()),
+                )
+                .map((item) => (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="button"
+                    onPress={() => setForm({ ...form, name: item.name })}
+                    style={{
+                      padding: 10,
+                      borderRadius: 12,
+                      backgroundColor: "#e9f8f4",
+                    }}
+                  >
+                    <Text style={styles.controlText}>{item.name}</Text>
+                  </Pressable>
+                ))}
+            </View>
+          )}
           <View style={styles.fields}>
             {(
               [
