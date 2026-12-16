@@ -7,7 +7,13 @@ import Cycles from "./Cycles";
 import ExerciseVault from "./ExerciseVault";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { ChevronRight, Dumbbell, Plus } from "lucide-react-native";
+import {
+  ChevronRight,
+  Dumbbell,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react-native";
 import {
   MUSCLE_GROUPS,
   type Exercise,
@@ -103,6 +109,15 @@ export default function Routines() {
     });
   }
 
+  function removeFromRoutine(rowId: string) {
+    setRows((current) => current.filter((row) => row.id !== rowId));
+    if (editing === rowId) {
+      setEditing(null);
+      setForm(null);
+    }
+    setError("");
+  }
+
   function applyExercise() {
     if (!form) return;
     const previous = rows.find((row) => row.id === editing);
@@ -139,7 +154,7 @@ export default function Routines() {
       exerciseId: exercise.id,
       restSeconds: previous?.restSeconds ?? null,
       maxSets:
-        previous?.maxSets && count <= previous.maxSets
+        sameExercise && previous.maxSets && count <= previous.maxSets
           ? previous.maxSets
           : undefined,
       alternatives: sameExercise ? previous.alternatives : undefined,
@@ -367,7 +382,9 @@ export default function Routines() {
 
               if (creatingForRoutine) {
                 setForm((current) =>
-                  current ? { ...current, exerciseId: exercise.id } : current,
+                  current
+                    ? { ...current, exerciseId: exercise.id, kg: "" }
+                    : current,
                 );
                 searchExercise("");
                 setCreatingForRoutine(false);
@@ -477,29 +494,62 @@ export default function Routines() {
           <Text style={styles.secondary}>{latest(routine).guidance}</Text>
         )}
       </View>
-      {rows.map((row) => (
-        <Pressable
-          key={row.id}
-          accessibilityRole="button"
-          onPress={() => edit(row)}
-          style={[styles.card, styles.row]}
-        >
-          <View style={styles.grow}>
-            <Text style={styles.heading}>
-              {catalog.find((item) => item.id === row.exerciseId)?.name}
-            </Text>
-            <Text style={styles.secondary}>{summary(row)}</Text>
-            {!!row.alternatives?.length && (
-              <Text style={styles.secondary}>
-                Alternativas · {row.alternatives.join(" / ")}
-              </Text>
-            )}
+      {rows.map((row) => {
+        const exerciseName =
+          catalog.find((item) => item.id === row.exerciseId)?.name ??
+          "Ejercicio";
+        return (
+          <View key={row.id} style={styles.card}>
+            <View style={styles.grow}>
+              <Text style={styles.heading}>{exerciseName}</Text>
+              <Text style={styles.secondary}>{summary(row)}</Text>
+              {!!row.alternatives?.length && (
+                <Text style={styles.secondary}>
+                  Alternativas · {row.alternatives.join(" / ")}
+                </Text>
+              )}
+            </View>
+            <View
+              style={[
+                styles.row,
+                { justifyContent: "flex-start", flexWrap: "wrap" },
+              ]}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Editar o sustituir ${exerciseName}`}
+                onPress={() => edit(row)}
+                style={[
+                  styles.control,
+                  { flexDirection: "row", alignItems: "center", gap: 6 },
+                ]}
+              >
+                <Pencil size={15} color={teal} />
+                <Text style={styles.controlText}>Editar o sustituir</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Quitar ${exerciseName} de la rutina`}
+                onPress={() => removeFromRoutine(row.id)}
+                style={[
+                  styles.control,
+                  { flexDirection: "row", alignItems: "center", gap: 6 },
+                ]}
+              >
+                <Trash2 size={15} color="#a83745" />
+                <Text style={[styles.controlText, { color: "#a83745" }]}>
+                  Quitar
+                </Text>
+              </Pressable>
+            </View>
           </View>
-          <ChevronRight size={18} color={teal} />
-        </Pressable>
-      ))}
+        );
+      })}
       {form ? (
         <View style={styles.card}>
+          {editing && (
+            <Text style={styles.heading}>Editar o sustituir ejercicio</Text>
+          )}
           <Field
             label="Buscar en Ejercicios"
             value={exerciseSearch}
@@ -536,7 +586,11 @@ export default function Routines() {
                           selected: form.exerciseId === item.id,
                         }}
                         onPress={() => {
-                          setForm({ ...form, exerciseId: item.id });
+                          setForm({
+                            ...form,
+                            exerciseId: item.id,
+                            kg: item.id === form.exerciseId ? form.kg : "",
+                          });
                           setError("");
                         }}
                         style={{
