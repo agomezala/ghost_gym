@@ -71,6 +71,7 @@ export function workoutsForWeek(
         localDate,
         routineId: day.routineId,
         routineVersionId: day.routineVersionId,
+        optional: day.optional,
       };
     })
     .sort((a, b) => a.localDate.localeCompare(b.localDate));

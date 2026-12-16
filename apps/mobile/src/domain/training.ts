@@ -70,6 +70,7 @@ export interface TrainingCycle {
 }
 
 export interface CycleDay {
+  readonly optional?: boolean;
   readonly weekday: number; // Monday = 0.
   readonly routineId: EntityId;
   readonly routineVersionId: EntityId;
@@ -87,6 +88,7 @@ export interface RoutineVersion {
 }
 
 export interface PlannedWorkout {
+  readonly optional?: boolean;
   readonly id: EntityId;
   readonly routineId: EntityId;
   readonly routineVersionId?: EntityId;

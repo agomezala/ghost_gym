@@ -71,6 +71,9 @@ export default function Cycles({
         weekday,
         routineId: routine.id,
         routineVersionId: routine.versions[routine.versions.length - 1].id,
+        optional:
+          days.find((day) => day.weekday === weekday)?.optional ??
+          !!routine.versions.at(-1)?.optional,
       });
     setDays(next);
     editDay(null);
@@ -314,6 +317,9 @@ export default function Cycles({
                   </Text>
                   <Text style={s.secondary}>
                     {dateLabel}
+                    {(workout.optional ?? version?.optional)
+                      ? " · Opcional"
+                      : ""}
                     {version ? " · Versión " + version.number : ""}
                   </Text>
                 </View>
@@ -487,6 +493,7 @@ export default function Cycles({
           const slot = days.find((item) => item.weekday === weekday);
           const version =
             slot && versionFor(slot.routineId, slot.routineVersionId);
+          const optional = slot?.optional ?? !!version?.optional;
           return (
             <View key={day} style={s.exercise}>
               <Pressable
@@ -500,6 +507,53 @@ export default function Cycles({
                 <Text style={s.secondary}>{version?.name ?? "Descanso"}</Text>
                 <ChevronRight size={16} color={teal} />
               </Pressable>
+              {slot && (
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={`${day} opcional`}
+                  accessibilityState={{ checked: optional }}
+                  onPress={() =>
+                    setDays((current) =>
+                      current.map((item) =>
+                        item.weekday === weekday
+                          ? { ...item, optional: !optional }
+                          : item,
+                      ),
+                    )
+                  }
+                  style={[
+                    s.action,
+                    {
+                      alignSelf: "flex-end",
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
+                    },
+                  ]}
+                >
+                  <View
+                    style={{
+                      width: 16,
+                      height: 16,
+                      borderRadius: 5,
+                      borderWidth: 1,
+                      borderStyle: "dashed",
+                      borderColor: teal,
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    {optional && (
+                      <Text
+                        style={{ color: teal, fontSize: 11, lineHeight: 13 }}
+                      >
+                        ✓
+                      </Text>
+                    )}
+                  </View>
+                  <Text style={{ color: teal, fontSize: 14 }}>Opcional</Text>
+                </Pressable>
+              )}
               {editingDay === weekday && (
                 <View style={s.options}>
                   <Action label="Descanso" onPress={() => assign(weekday)} />

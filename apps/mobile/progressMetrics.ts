@@ -57,10 +57,11 @@ export function summarizeProgress(
     workingSets = 0;
   for (const { entry, record } of history) {
     if (entry.date < period.start || entry.date > period.end) continue;
-    scheduled++;
+    const optional = entry.day.workout?.optional;
+    if (!optional) scheduled++;
     if (!record?.finish) continue;
     finished++;
-    if (record.complete) complete++;
+    if (!optional && record.complete) complete++;
     const workout = record.snapshot ?? entry.day.workout;
     workout?.exercises.forEach((exercise, i) => {
       const catalogExercise = exercise.exerciseId

@@ -703,13 +703,14 @@ export default function App() {
     return {
       name,
       color,
+      optional: workout.optional,
       status: closed
         ? closedComplete
           ? ("complete" as const)
           : ("partial" as const)
         : (isCurrent ? start : stored?.start)
           ? "active"
-          : distance < 0
+          : distance < 0 && !workout.optional
             ? "missed"
             : "planned",
     };
@@ -1214,7 +1215,7 @@ export default function App() {
                             accessibilityHint={
                               info
                                 ? info.name +
-                                  ", " +
+                                  (info.optional ? ", opcional, " : ", ") +
                                   workoutStatusLabel[info.status]
                                 : undefined
                             }
@@ -1374,7 +1375,8 @@ export default function App() {
                         ? scheduled.exercises.length +
                           " ejercicios · " +
                           target +
-                          " series"
+                          " series" +
+                          (scheduled.optional ? " · Opcional" : "")
                         : plan === "Push"
                           ? "Pecho, hombro y tríceps"
                           : plan === "Pull"

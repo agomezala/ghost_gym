@@ -34,6 +34,7 @@ export type ScheduledExercise = {
 export type ScheduledWorkout = {
   id: string;
   routineId?: string;
+  optional?: boolean;
   color?: string;
   name: string;
   exercises: ScheduledExercise[];
@@ -149,6 +150,7 @@ function buildSchedule(
           workout: {
             id: workout.id,
             routineId: routine.id,
+            optional: workout.optional ?? version.optional,
             color: routine.color,
             name: version.name,
             exercises: version.exercises.map((row) => ({

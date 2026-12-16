@@ -199,7 +199,9 @@ export function Calendar({
                         })}
                         accessibilityHint={
                           info
-                            ? info.name + ", " + workoutStatusLabel[info.status]
+                            ? info.name +
+                              (info.optional ? ", opcional, " : ", ") +
+                              workoutStatusLabel[info.status]
                             : undefined
                         }
                         style={{

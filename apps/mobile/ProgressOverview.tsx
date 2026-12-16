@@ -137,7 +137,7 @@ export default function ProgressOverview({
               ? "Todavía no hay sesiones registradas para comparar con " +
                 (year - 1) +
                 "."
-              : "La adherencia cuenta las sesiones completas sobre las previstas hasta el final del periodo."}
+              : "La adherencia cuenta las sesiones obligatorias completadas sobre las previstas hasta el final del periodo."}
         </Text>
       </View>
       {!!groupNames.length && (

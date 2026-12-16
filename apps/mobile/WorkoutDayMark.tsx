@@ -5,6 +5,7 @@ export type WorkoutDayStatus =
 export type WorkoutDayInfo = {
   name: string;
   color: string;
+  optional?: boolean;
   status: WorkoutDayStatus;
 };
 
@@ -28,7 +29,7 @@ export default function WorkoutDayMark({
         info.status
       ]
     : "";
-  const outlined = info?.status === "missed";
+  const outlined = info?.status === "missed" || !!info?.optional;
   return (
     <View
       style={{
@@ -39,6 +40,7 @@ export default function WorkoutDayMark({
         justifyContent: "center",
         backgroundColor: info && !outlined ? info.color : "transparent",
         borderWidth: info && (outlined || selected) ? 1 : 0,
+        borderStyle: info?.optional ? "dashed" : "solid",
         borderColor: outlined && !selected ? info?.color : "white",
       }}
     >
