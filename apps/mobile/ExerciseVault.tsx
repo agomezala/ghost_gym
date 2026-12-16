@@ -30,16 +30,22 @@ const normalize = (value: string) =>
 
 export default function ExerciseVault({
   exercises,
+  createOnOpen = false,
+  onCancelCreate,
   onSave,
   onDelete,
 }: {
   exercises: Exercise[];
+  createOnOpen?: boolean;
+  onCancelCreate?: () => void;
   onSave: (exercise: Exercise, draftId?: string) => boolean;
   onDelete: (exerciseId: string) => boolean;
 }) {
   const [query, search] = useState("");
   const [group, filter] = useState<MuscleGroup | null>(null);
-  const [draft, edit] = useState<Draft | null>(null);
+  const [draft, edit] = useState<Draft | null>(
+    createOnOpen ? { name: "", secondary: [] } : null,
+  );
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, showError] = useState("");
   const visible = exercises.filter(
@@ -264,6 +270,7 @@ export default function ExerciseVault({
               style={[styles.iconButton, { backgroundColor: "#edf1f3" }]}
               onPress={() => {
                 if (confirmDelete) setConfirmDelete(false);
+                else if (createOnOpen && onCancelCreate) onCancelCreate();
                 else edit(null);
                 showError("");
               }}
