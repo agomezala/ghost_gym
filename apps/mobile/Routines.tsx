@@ -78,12 +78,14 @@ export default function Routines() {
   );
   const [creatingForRoutine, setCreatingForRoutine] = useState(false);
   const [form, setForm] = useState<Fields | null>(null);
+  const [rowWithOptions, showRowOptions] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [history, setHistory] = useState(false);
   const routine = library.routines.find((item) => item.id === routineId);
 
   function open(item?: Routine) {
+    showRowOptions(null);
     setRoutineId(item?.id ?? null);
     setName(item ? latest(item).name : "");
     setRows(item ? [...latest(item).exercises] : []);
@@ -95,6 +97,7 @@ export default function Routines() {
   }
 
   function edit(row: RoutineExercise) {
+    showRowOptions(null);
     const target = row.sets[0];
     setEditing(row.id);
     searchExercise("");
@@ -110,6 +113,7 @@ export default function Routines() {
   }
 
   function removeFromRoutine(rowId: string) {
+    showRowOptions(null);
     setRows((current) => current.filter((row) => row.id !== rowId));
     if (editing === rowId) {
       setEditing(null);
@@ -460,6 +464,133 @@ export default function Routines() {
       </View>
     );
 
+  const exerciseForm = form ? (
+    <View style={styles.card}>
+      {editing && (
+        <Text style={styles.heading}>Editar o sustituir ejercicio</Text>
+      )}
+      <Field
+        label="Buscar en Ejercicios"
+        value={exerciseSearch}
+        onChange={searchExercise}
+      />
+      {!!form.exerciseId && (
+        <Text style={styles.secondary}>
+          Seleccionado ·{" "}
+          {catalog.find((item) => item.id === form.exerciseId)?.name}
+        </Text>
+      )}
+      <View style={{ gap: 12 }}>
+        {[...MUSCLE_GROUPS, "Sin clasificar"]
+          .map((group) => ({
+            label: group,
+            items: visibleExercises.filter(
+              (item) => (item.primaryMuscle ?? "Sin clasificar") === group,
+            ),
+          }))
+          .filter((group) => group.items.length > 0)
+          .map(({ label, items }) => (
+            <View key={label} style={{ gap: 5 }}>
+              <Text accessibilityRole="header" style={styles.secondary}>
+                {label}
+              </Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                {items.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="button"
+                    accessibilityState={{
+                      selected: form.exerciseId === item.id,
+                    }}
+                    onPress={() => {
+                      setForm({
+                        ...form,
+                        exerciseId: item.id,
+                        kg: item.id === form.exerciseId ? form.kg : "",
+                      });
+                      setError("");
+                    }}
+                    style={{
+                      minHeight: 44,
+                      justifyContent: "center",
+                      paddingHorizontal: 10,
+                      borderRadius: 12,
+                      backgroundColor:
+                        form.exerciseId === item.id ? "#d4f3ec" : "#f2f6f7",
+                    }}
+                  >
+                    <Text style={styles.controlText}>{item.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ))}
+        {!visibleExercises.length && (
+          <Text style={styles.secondary}>
+            {query
+              ? "No hay ejercicios con ese nombre."
+              : "Aún no tienes ejercicios disponibles."}
+          </Text>
+        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Crear ejercicio"
+          onPress={() => {
+            setCreatingForRoutine(true);
+            selectSection("Ejercicios");
+          }}
+          style={{
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: "#d4f3ec",
+          }}
+        >
+          <Plus color={teal} size={19} />
+        </Pressable>
+      </View>
+      <View style={styles.fields}>
+        {(
+          [
+            ["count", "Series"],
+            ["min", "Reps mín."],
+            ["max", "Reps máx."],
+            ["rir", "RIR"],
+            ["kg", "Kg"],
+          ] as const
+        ).map(([key, label]) => (
+          <Field
+            key={key}
+            label={label}
+            value={form[key]}
+            numeric
+            onChange={(value) => setForm({ ...form, [key]: value })}
+          />
+        ))}
+      </View>
+      {!!error && (
+        <Text accessibilityLiveRegion="polite" style={styles.error}>
+          {error}
+        </Text>
+      )}
+      <View style={styles.row}>
+        <Control
+          label="Cancelar ejercicio"
+          onPress={() => {
+            setForm(null);
+            setError("");
+          }}
+        />
+        <Control
+          label={editing ? "Aplicar cambios" : "Añadir a rutina"}
+          onPress={applyExercise}
+        />
+      </View>
+    </View>
+  ) : null;
+
   return (
     <View style={styles.stack}>
       <View style={styles.row}>
@@ -499,8 +630,32 @@ export default function Routines() {
           catalog.find((item) => item.id === row.exerciseId)?.name ??
           "Ejercicio";
         return (
-          <View key={row.id} style={styles.card}>
-            <View style={styles.grow}>
+          <View key={row.id} style={{ gap: 8 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={exerciseName}
+              accessibilityHint="Mantén pulsado para ver las opciones"
+              accessibilityState={{
+                expanded:
+                  rowWithOptions === row.id || (editing === row.id && !!form),
+              }}
+              accessibilityActions={[
+                {
+                  name: "showOptions",
+                  label: "Mostrar opciones del ejercicio",
+                },
+              ]}
+              onAccessibilityAction={(event) => {
+                if (event.nativeEvent.actionName === "showOptions")
+                  showRowOptions(row.id);
+              }}
+              onLongPress={() =>
+                showRowOptions((current) =>
+                  current === row.id ? null : row.id,
+                )
+              }
+              style={[styles.card, { minHeight: 55 }]}
+            >
               <Text style={styles.heading}>{exerciseName}</Text>
               <Text style={styles.secondary}>{summary(row)}</Text>
               {!!row.alternatives?.length && (
@@ -508,166 +663,53 @@ export default function Routines() {
                   Alternativas · {row.alternatives.join(" / ")}
                 </Text>
               )}
-            </View>
-            <View
-              style={[
-                styles.row,
-                { justifyContent: "flex-start", flexWrap: "wrap" },
-              ]}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Editar o sustituir ${exerciseName}`}
-                onPress={() => edit(row)}
+            </Pressable>
+            {rowWithOptions === row.id && (
+              <View
                 style={[
-                  styles.control,
-                  { flexDirection: "row", alignItems: "center", gap: 6 },
+                  styles.row,
+                  {
+                    justifyContent: "flex-start",
+                    flexWrap: "wrap",
+                    paddingHorizontal: 6,
+                  },
                 ]}
               >
-                <Pencil size={15} color={teal} />
-                <Text style={styles.controlText}>Editar o sustituir</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Quitar ${exerciseName} de la rutina`}
-                onPress={() => removeFromRoutine(row.id)}
-                style={[
-                  styles.control,
-                  { flexDirection: "row", alignItems: "center", gap: 6 },
-                ]}
-              >
-                <Trash2 size={15} color="#a83745" />
-                <Text style={[styles.controlText, { color: "#a83745" }]}>
-                  Quitar
-                </Text>
-              </Pressable>
-            </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Editar o sustituir ${exerciseName}`}
+                  onPress={() => edit(row)}
+                  style={[
+                    styles.control,
+                    { flexDirection: "row", alignItems: "center", gap: 6 },
+                  ]}
+                >
+                  <Pencil size={15} color={teal} />
+                  <Text style={styles.controlText}>Editar o sustituir</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Quitar ${exerciseName} de la rutina`}
+                  onPress={() => removeFromRoutine(row.id)}
+                  style={[
+                    styles.control,
+                    { flexDirection: "row", alignItems: "center", gap: 6 },
+                  ]}
+                >
+                  <Trash2 size={15} color="#a83745" />
+                  <Text style={[styles.controlText, { color: "#a83745" }]}>
+                    Quitar
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+            {editing === row.id && exerciseForm}
           </View>
         );
       })}
-      {form ? (
-        <View style={styles.card}>
-          {editing && (
-            <Text style={styles.heading}>Editar o sustituir ejercicio</Text>
-          )}
-          <Field
-            label="Buscar en Ejercicios"
-            value={exerciseSearch}
-            onChange={searchExercise}
-          />
-          {!!form.exerciseId && (
-            <Text style={styles.secondary}>
-              Seleccionado ·{" "}
-              {catalog.find((item) => item.id === form.exerciseId)?.name}
-            </Text>
-          )}
-          <View style={{ gap: 12 }}>
-            {[...MUSCLE_GROUPS, "Sin clasificar"]
-              .map((group) => ({
-                label: group,
-                items: visibleExercises.filter(
-                  (item) => (item.primaryMuscle ?? "Sin clasificar") === group,
-                ),
-              }))
-              .filter((group) => group.items.length > 0)
-              .map(({ label, items }) => (
-                <View key={label} style={{ gap: 5 }}>
-                  <Text accessibilityRole="header" style={styles.secondary}>
-                    {label}
-                  </Text>
-                  <View
-                    style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}
-                  >
-                    {items.map((item) => (
-                      <Pressable
-                        key={item.id}
-                        accessibilityRole="button"
-                        accessibilityState={{
-                          selected: form.exerciseId === item.id,
-                        }}
-                        onPress={() => {
-                          setForm({
-                            ...form,
-                            exerciseId: item.id,
-                            kg: item.id === form.exerciseId ? form.kg : "",
-                          });
-                          setError("");
-                        }}
-                        style={{
-                          minHeight: 44,
-                          justifyContent: "center",
-                          paddingHorizontal: 10,
-                          borderRadius: 12,
-                          backgroundColor:
-                            form.exerciseId === item.id ? "#d4f3ec" : "#f2f6f7",
-                        }}
-                      >
-                        <Text style={styles.controlText}>{item.name}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </View>
-              ))}
-            {!visibleExercises.length && (
-              <Text style={styles.secondary}>
-                {query
-                  ? "No hay ejercicios con ese nombre."
-                  : "Aún no tienes ejercicios disponibles."}
-              </Text>
-            )}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Crear ejercicio"
-              onPress={() => {
-                setCreatingForRoutine(true);
-                selectSection("Ejercicios");
-              }}
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: 22,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: "#d4f3ec",
-              }}
-            >
-              <Plus color={teal} size={19} />
-            </Pressable>
-          </View>
-          <View style={styles.fields}>
-            {(
-              [
-                ["count", "Series"],
-                ["min", "Reps mín."],
-                ["max", "Reps máx."],
-                ["rir", "RIR"],
-                ["kg", "Kg"],
-              ] as const
-            ).map(([key, label]) => (
-              <Field
-                key={key}
-                label={label}
-                value={form[key]}
-                numeric
-                onChange={(value) => setForm({ ...form, [key]: value })}
-              />
-            ))}
-          </View>
-          <View style={styles.row}>
-            <Control
-              label="Cancelar ejercicio"
-              onPress={() => {
-                setForm(null);
-                setError("");
-              }}
-            />
-            <Control
-              label={editing ? "Aplicar cambios" : "Añadir a rutina"}
-              onPress={applyExercise}
-            />
-          </View>
-        </View>
-      ) : (
+      {form && !editing ? (
+        exerciseForm
+      ) : !form ? (
         <Control
           label="+ Añadir ejercicio"
           onPress={() => {
@@ -677,8 +719,8 @@ export default function Routines() {
             setForm(empty);
           }}
         />
-      )}
-      {error !== "" && (
+      ) : null}
+      {!form && error !== "" && (
         <Text accessibilityLiveRegion="polite" style={styles.error}>
           {error}
         </Text>
