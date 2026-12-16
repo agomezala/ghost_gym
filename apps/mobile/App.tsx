@@ -607,6 +607,7 @@ export default function App() {
   const clock =
     Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
   function requestWorkout(i: number) {
+    if (timestamp() < suppressDatePressUntil.current) return;
     if (start || finish) {
       resume(i);
       return;
@@ -724,6 +725,7 @@ export default function App() {
   const [dateWidth, setDateWidth] = useState(0);
   const [dateSlide] = useState(() => new Animated.Value(0));
   const draggingDates = useRef(false);
+  const draggingWorkoutSummary = useRef(false);
   const suppressDatePressUntil = useRef(0);
   function settleDates(weeksToMove: number) {
     draggingDates.current = false;
@@ -1133,25 +1135,33 @@ export default function App() {
             }}
             onTouchMove={({ nativeEvent: e }) => {
               const start = touch.current;
-              if (!draggingDates.current || !start) return;
+              if (
+                (!draggingDates.current && !draggingWorkoutSummary.current) ||
+                !start
+              )
+                return;
               const dx = e.pageX - start[0];
               const dy = e.pageY - start[1];
               if (Math.abs(dx) > Math.abs(dy) * 1.6) {
                 if (Math.abs(dx) > 10)
                   suppressDatePressUntil.current = timestamp() + 350;
-                dateSlide.setValue(
-                  Math.max(-dateWidth, Math.min(dateWidth, dx)),
-                );
+                if (draggingDates.current)
+                  dateSlide.setValue(
+                    Math.max(-dateWidth, Math.min(dateWidth, dx)),
+                  );
               }
             }}
             onTouchCancel={() => {
               touch.current = null;
               minimizeFromTop.current = false;
+              draggingWorkoutSummary.current = false;
               if (draggingDates.current) settleDates(0);
             }}
             onTouchEnd={({ nativeEvent: e }) => {
               const start = touch.current;
               const canMinimize = minimizeFromTop.current;
+              const canChangeDay = draggingWorkoutSummary.current;
+              draggingWorkoutSummary.current = false;
               touch.current = null;
               minimizeFromTop.current = false;
               if (!start || page >= 2) return;
@@ -1176,10 +1186,11 @@ export default function App() {
                 return;
               }
               if (!swipe || Math.abs(dx) <= 55) return;
-              if (!workout) {
+              if (!workout && canChangeDay) {
                 suppressDatePressUntil.current = timestamp() + 350;
-                settleDates(step);
-              } else if (routine[active + step]) choose(active + step);
+                pick(shift(date, step));
+              } else if (workout && routine[active + step])
+                choose(active + step);
             }}
           >
             <ScrollView
@@ -1434,7 +1445,12 @@ export default function App() {
                       })}
                     </Animated.View>
                   </View>
-                  <View style={{ paddingHorizontal: 4 }}>
+                  <View
+                    style={{ paddingHorizontal: 4 }}
+                    onTouchStart={() => {
+                      draggingWorkoutSummary.current = true;
+                    }}
+                  >
                     <Text style={s.tag}>
                       {!inCycle
                         ? "FUERA DEL CICLO"
