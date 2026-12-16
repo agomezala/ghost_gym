@@ -440,7 +440,7 @@ function ExerciseChart({
 }
 
 const timestamp = Date.now;
-type Sheet = "rir" | "start" | "menu" | "finish" | "discard" | "reset" | null;
+type Sheet = "start" | "menu" | "finish" | "discard" | "reset" | null;
 function initialSession(routine: DisplayRoutine) {
   return {
     start: 0,
@@ -486,7 +486,6 @@ export default function App() {
       ? initialSession(routine)
       : restore(routine, sessionKey),
   );
-  const [rirSeries, setRirSeries] = useState(0);
   const [startExercise, setStartExercise] = useState(0);
   const [sheet, open] = useState<Sheet>(null),
     [error, fail] = useState(false);
@@ -495,7 +494,15 @@ export default function App() {
   const [acceptedLoads, setAcceptedLoads] = useState(initial.acceptedLoads);
   const [notes, setNotes] = useState(initial.notes);
   const [notesOpen, showNotes] = useState(false);
-  const [selectedSeries, selectSeries] = useState<number | null>(null);
+  const [selectedSeries, setSelectedSeries] = useState<number | null>(null);
+  const [seriesField, setSeriesField] = useState<"reps" | "rir" | "kg">("reps");
+  function selectSeries(
+    index: number | null,
+    field: "reps" | "rir" | "kg" = "reps",
+  ) {
+    setSelectedSeries(index);
+    setSeriesField(field);
+  }
   const [start, begin] = useState(initial.start),
     [paused, pause] = useState(initial.paused),
     [excluded, exclude] = useState(initial.excluded),
@@ -547,12 +554,32 @@ export default function App() {
     );
   }
   const editingSaved = selectedSeries !== null && selectedSeries < sets.length;
-  const selectorReps = editingSaved ? sets[selectedSeries] : n;
-  function adjustReps(delta: number) {
-    const value = Math.max(1, selectorReps + delta);
-    if (editingSaved)
-      save(sets.map((reps, i) => (i === selectedSeries ? value : reps)));
-    else set(value);
+  const selectorIndex = selectedSeries ?? sets.length;
+  const selectorEntry = actualFor(selectorIndex);
+  const selectorLabel = { reps: "Reps", rir: "RIR", kg: "Kg" }[seriesField];
+  const selectorDisplay =
+    seriesField === "reps"
+      ? editingSaved
+        ? sets[selectedSeries]
+        : n
+      : selectorEntry[seriesField].replace(".", ",") || "—";
+  function adjustSeriesValue(delta: number) {
+    if (seriesField === "reps") {
+      const value = Math.max(
+        1,
+        (editingSaved ? sets[selectedSeries] : n) + delta,
+      );
+      if (editingSaved)
+        save(sets.map((reps, i) => (i === selectedSeries ? value : reps)));
+      else set(value);
+      return;
+    }
+    const current = Number(selectorEntry[seriesField]) || 0;
+    const value =
+      seriesField === "rir"
+        ? Math.min(10, Math.max(0, current + delta))
+        : Math.round(Math.max(0, current + delta * 0.5) * 100) / 100;
+    changeActual(selectorIndex, seriesField, String(value));
   }
   const complete = log.every(
       (row, i) => row.length === routine[i]?.seriesCount,
@@ -947,63 +974,17 @@ export default function App() {
                   <Text
                     style={[s.bold, { textAlign: "center", marginBottom: 14 }]}
                   >
-                    {sheet === "rir"
-                      ? `RIR · Serie ${rirSeries + 1}`
-                      : sheet === "start"
-                        ? "¿Iniciar entrenamiento?"
-                        : sheet === "menu"
-                          ? routineName + " · " + clock
-                          : sheet === "finish"
-                            ? "Finalizar entrenamiento"
-                            : sheet === "reset"
-                              ? "¿Repetir el entrenamiento?"
-                              : "¿Descartar entrenamiento?"}
+                    {sheet === "start"
+                      ? "¿Iniciar entrenamiento?"
+                      : sheet === "menu"
+                        ? routineName + " · " + clock
+                        : sheet === "finish"
+                          ? "Finalizar entrenamiento"
+                          : sheet === "reset"
+                            ? "¿Repetir el entrenamiento?"
+                            : "¿Descartar entrenamiento?"}
                   </Text>
-                  {sheet === "rir" ? (
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        flexWrap: "wrap",
-                        justifyContent: "center",
-                        gap: 8,
-                        marginBottom: 12,
-                      }}
-                    >
-                      {Array.from({ length: 11 }, (_, rir) => {
-                        const selected =
-                          actualFor(rirSeries).rir === String(rir);
-                        return (
-                          <Pressable
-                            key={rir}
-                            accessibilityRole="button"
-                            accessibilityLabel={`RIR ${rir}`}
-                            accessibilityState={{ selected }}
-                            onPress={() => {
-                              changeActual(rirSeries, "rir", String(rir));
-                              open(null);
-                            }}
-                            style={{
-                              width: 44,
-                              height: 44,
-                              borderRadius: 22,
-                              alignItems: "center",
-                              justifyContent: "center",
-                              backgroundColor: selected ? "#d4f3ec" : "#edf1f3",
-                            }}
-                          >
-                            <Text
-                              style={[
-                                s.bold,
-                                { color: selected ? mint : "#171b26" },
-                              ]}
-                            >
-                              {rir}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                  ) : sheet === "start" ? (
+                  {sheet === "start" ? (
                     <>
                       <Text
                         style={[
@@ -2024,7 +2005,11 @@ export default function App() {
                                   editable ? { selected } : undefined
                                 }
                                 onPress={() =>
-                                  selectSeries(selected ? null : i)
+                                  selectSeries(
+                                    selected && seriesField === "reps"
+                                      ? null
+                                      : i,
+                                  )
                                 }
                                 style={[
                                   s.column,
@@ -2053,7 +2038,11 @@ export default function App() {
                                     : undefined
                                 }
                                 onPress={() =>
-                                  selectSeries(selected ? null : i)
+                                  selectSeries(
+                                    selected && seriesField === "reps"
+                                      ? null
+                                      : i,
+                                  )
                                 }
                                 style={[
                                   s.column,
@@ -2093,10 +2082,15 @@ export default function App() {
                                       : "RIR sin registrar"
                                     : undefined
                                 }
-                                onPress={() => {
-                                  setRirSeries(i);
-                                  open("rir");
-                                }}
+                                onPress={() => selectSeries(i, "rir")}
+                                accessibilityState={
+                                  editable
+                                    ? {
+                                        selected:
+                                          selected && seriesField === "rir",
+                                      }
+                                    : undefined
+                                }
                                 style={[
                                   s.column,
                                   {
@@ -2112,67 +2106,42 @@ export default function App() {
                                   {value === undefined ? "—" : entry.rir || "—"}
                                 </Text>
                               </Pressable>
-                              {selected ? (
-                                <View style={s.column}>
-                                  <TextInput
-                                    accessibilityLabel={`Kilos de la serie ${i + 1}`}
-                                    keyboardType="decimal-pad"
-                                    selectTextOnFocus
-                                    value={entry.kg}
-                                    onChangeText={(value) =>
-                                      changeActual(i, "kg", value)
-                                    }
-                                    onBlur={() => {
-                                      if (
-                                        !entry.kg ||
-                                        !Number.isFinite(Number(entry.kg))
-                                      )
-                                        changeActual(
-                                          i,
-                                          "kg",
-                                          targetActual(i).kg,
-                                        );
-                                    }}
-                                    style={{
-                                      width: "100%",
-                                      minWidth: 0,
-                                      padding: 0,
-                                      minHeight: 44,
-                                      textAlign: "center",
-                                      fontSize: 17,
-                                      fontWeight: "600",
-                                      color: mint,
-                                    }}
-                                  />
-                                </View>
-                              ) : (
-                                <Pressable
-                                  disabled={!editable}
-                                  accessibilityRole={
-                                    editable ? "button" : undefined
-                                  }
-                                  accessibilityLabel={
-                                    editable
-                                      ? `Editar kilos de la serie ${i + 1}`
-                                      : undefined
-                                  }
-                                  onPress={() => selectSeries(i)}
-                                  style={[
-                                    s.column,
-                                    {
-                                      minHeight: 44,
-                                      alignItems: "center",
-                                      justifyContent: "center",
-                                    },
-                                  ]}
+                              <Pressable
+                                disabled={!editable}
+                                accessibilityRole={
+                                  editable ? "button" : undefined
+                                }
+                                accessibilityLabel={
+                                  editable
+                                    ? `Editar kilos de la serie ${i + 1}`
+                                    : undefined
+                                }
+                                accessibilityState={
+                                  editable
+                                    ? {
+                                        selected:
+                                          selected && seriesField === "kg",
+                                      }
+                                    : undefined
+                                }
+                                onPress={() => selectSeries(i, "kg")}
+                                style={[
+                                  s.column,
+                                  {
+                                    minHeight: 44,
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={[s.bold, editable && { color: mint }]}
                                 >
-                                  <Text style={s.bold}>
-                                    {value === undefined
-                                      ? "—"
-                                      : entry.kg.replace(".", ",") || "—"}
-                                  </Text>
-                                </Pressable>
-                              )}
+                                  {value === undefined
+                                    ? "—"
+                                    : entry.kg.replace(".", ",") || "—"}
+                                </Text>
+                              </Pressable>
                             </View>
                             {!!item.ghost.length && (
                               <View
@@ -2255,8 +2224,12 @@ export default function App() {
                 ) : null}
                 <View style={[s.row, { width: "85%", marginBottom: 15 }]}>
                   <Pressable
-                    accessibilityLabel="Restar repetición"
-                    onPress={() => adjustReps(-1)}
+                    accessibilityLabel={
+                      seriesField === "reps"
+                        ? "Restar repetición"
+                        : "Restar " + selectorLabel
+                    }
+                    onPress={() => adjustSeriesValue(-1)}
                   >
                     <Glass>
                       <Minus size={30} color="#171b26" />
@@ -2264,13 +2237,17 @@ export default function App() {
                   </Pressable>
                   <View style={{ alignItems: "center" }}>
                     <Text style={[s.title, { fontSize: 44, marginTop: 0 }]}>
-                      {selectorReps}
+                      {selectorDisplay}
                     </Text>
-                    <Text style={s.small}>Reps</Text>
+                    <Text style={s.small}>{selectorLabel}</Text>
                   </View>
                   <Pressable
-                    accessibilityLabel="Sumar repetición"
-                    onPress={() => adjustReps(1)}
+                    accessibilityLabel={
+                      seriesField === "reps"
+                        ? "Sumar repetición"
+                        : "Sumar " + selectorLabel
+                    }
+                    onPress={() => adjustSeriesValue(1)}
                   >
                     <Glass>
                       <Plus size={30} color="#171b26" />
