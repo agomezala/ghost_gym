@@ -1,0 +1,90 @@
+export type EntityId = string;
+export type LocalDate = `${number}-${number}-${number}`;
+export type Instant = string;
+
+export type SetKind = "warmup" | "working" | "top" | "backoff";
+
+export interface Exercise {
+  readonly id: EntityId;
+  readonly name: string;
+}
+
+export interface SetTarget {
+  readonly id: EntityId;
+  readonly kind: SetKind;
+  readonly minReps: number;
+  readonly maxReps: number;
+  readonly rir: number | null;
+  readonly weightGrams: number | null;
+}
+
+export interface RoutineExercise {
+  readonly id: EntityId;
+  readonly exerciseId: EntityId;
+  readonly restSeconds: number | null;
+  readonly sets: readonly SetTarget[];
+}
+
+// One routine represents a training day, such as Push or Pull.
+export interface Routine {
+  readonly id: EntityId;
+  readonly name: string;
+  readonly exercises: readonly RoutineExercise[];
+}
+
+export interface PlannedWorkout {
+  readonly id: EntityId;
+  readonly routineId: EntityId;
+  readonly localDate: LocalDate;
+}
+
+export interface RecordedSet {
+  readonly id: EntityId;
+  readonly targetId: EntityId | null;
+  readonly kind: SetKind;
+  readonly reps: number;
+  readonly rir: number | null;
+  readonly weightGrams: number | null;
+  readonly recordedAt: Instant;
+}
+
+export interface GhostReference {
+  readonly sourceSessionId: EntityId;
+  readonly sets: readonly {
+    readonly targetId: EntityId;
+    readonly reps: number;
+    readonly rir: number | null;
+    readonly weightGrams: number | null;
+  }[];
+}
+
+export interface SessionExercise {
+  readonly id: EntityId;
+  readonly routineExerciseId: EntityId;
+  readonly exercise: Exercise;
+  readonly restSeconds: number | null;
+  readonly targets: readonly SetTarget[];
+  readonly recordedSets: readonly RecordedSet[];
+  readonly ghost: GhostReference | null;
+  readonly note: string;
+}
+
+interface SessionBase {
+  readonly id: EntityId;
+  readonly plannedWorkoutId: EntityId;
+  readonly localDate: LocalDate;
+  readonly routineName: string;
+  readonly startedAt: Instant;
+  readonly exercises: readonly SessionExercise[];
+}
+
+export type WorkoutSession = SessionBase &
+  (
+    | { readonly status: "active" }
+    | { readonly status: "paused"; readonly pausedAt: Instant }
+    | {
+        readonly status: "finished";
+        readonly finishedAt: Instant;
+        readonly completion: "complete" | "partial";
+      }
+  );

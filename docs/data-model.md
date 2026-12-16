@@ -35,3 +35,25 @@ Cada bloque prescribe tipo, cantidad positiva, repsMin y repsMax ordenadas, RIR 
 Una previsión admite varios intentos, pero solo una realización válida para adherencia. Una sesión contiene muchos ejercicios y cada uno muchas series. Validar que las referencias pertenezcan al mismo usuario. Conservar ids de día al duplicar una plantilla y asignar nuevos ids a posiciones nuevas.
 
 La ruta de agregación es serie → ejercicio realizado → sesión → previsión → semana → ciclo → metodología del snapshot. Recalcular métricas al corregir o borrar series. No sincronizar proyecciones como si fueran registros originales. SyncMetadata se reparte entre los campos comunes y las tablas locales de cola, cursor y conflictos.
+
+## Primer contrato de la app
+
+Los [tipos TypeScript](../apps/mobile/src/domain/training.ts) concretan el modelo para el editor de Rutina, Hoy y la sesión de entrenamiento.
+
+| Tipo | Papel |
+|---|---|
+| `Exercise` | Ejercicio del catálogo que puede reutilizarse en varias rutinas. |
+| `Routine` | Rutina editable de un día, como Push. Corresponde a `RoutineDay` en la planificación por ciclos. |
+| `RoutineExercise` | Posición de un ejercicio dentro de la rutina. Guarda sus objetivos y descanso. |
+| `SetTarget` | Objetivo de una serie concreta. «Añadir tres series iguales» en el editor genera tres objetivos con identificadores propios. |
+| `PlannedWorkout` | Asignación de una rutina a una fecha local. Al iniciar se resuelve la planificación efectiva y se copia a la sesión. |
+| `WorkoutSession` | Intento individual. Congela el nombre de la rutina, los ejercicios, los objetivos y el Ghost disponible al iniciar. |
+| `RecordedSet` | Resultado real. Guarda su vínculo con el objetivo aunque cambie el orden de registro. Un vínculo nulo representa una serie adicional. |
+
+El orden visible viene de los arrays. Al mover un ejercicio o sus series se mantienen sus identificadores. Si se elimina la segunda serie guardada, la tercera conserva su objetivo. Para mostrar cuántas series se completaron se cuentan los objetivos registrados, con un máximo de un registro vigente por objetivo. Las series adicionales quedan fuera de ese recuento.
+
+Los límites de repeticiones son enteros positivos con mínimo menor o igual al máximo. Una serie registrada tiene repeticiones positivas, RIR entre 0 y 10 si se conoce y carga no negativa. Una carga nula significa que falta el dato. Cero representa una carga externa registrada de 0 kg. Se usa una fecha local `AAAA-MM-DD` para el calendario e instantes ISO 8601 en UTC para eventos. La app muestra el peso en kg.
+
+Ejemplo de Push. Press inclinado puede tener una primera serie de 5–8 reps, RIR 1 y 32,5 kg, seguida de dos series de 8–10 reps, RIR 2 y 30 kg. Si se registran 7 reps a 32,5 kg y RIR 2, ese resultado se guarda junto al primer objetivo. Un ejercicio nuevo tiene `ghost: null`.
+
+Para una sesión finalizada, el cierre guarda si está completa o parcial. Completa significa que se registraron todos los objetivos de trabajo, top set y back-off. Los adaptadores de almacenamiento validarán los datos al leer y escribir. Ciclos, catálogo ampliado y metadatos de sincronización siguen descritos en el modelo lógico. El prototipo actual aún usa sus datos de ejemplo. Su integración con estos tipos requiere migrar el registro por posición a identificadores de serie.
