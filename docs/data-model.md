@@ -43,10 +43,11 @@ Los [tipos TypeScript](../apps/mobile/src/domain/training.ts) concretan el model
 | Tipo | Papel |
 |---|---|
 | `Exercise` | Ejercicio del catálogo que puede reutilizarse en varias rutinas. |
-| `Routine` | Rutina editable de un día, como Push. Corresponde a `RoutineDay` en la planificación por ciclos. |
+| `Routine` | Identidad estable de una rutina de un día, como Push. Corresponde a `RoutineDay` en la planificación por ciclos. |
+| `RoutineVersion` | Nombre y objetivos de una revisión inmutable. El editor guarda una nueva revisión con cada cambio confirmado. |
 | `RoutineExercise` | Posición de un ejercicio dentro de la rutina. Guarda sus objetivos y descanso. |
 | `SetTarget` | Objetivo de una serie concreta. «Añadir tres series iguales» en el editor genera tres objetivos con identificadores propios. |
-| `PlannedWorkout` | Asignación de una rutina a una fecha local. Al iniciar se resuelve la planificación efectiva y se copia a la sesión. |
+| `PlannedWorkout` | Asignación de una rutina a una fecha local. Si hay una versión fijada, se usa esa. En los demás casos se usa la última al iniciar. La sesión guarda el identificador de versión y una copia de los objetivos. |
 | `WorkoutSession` | Intento individual. Congela el nombre de la rutina, los ejercicios, los objetivos y el Ghost disponible al iniciar. |
 | `RecordedSet` | Resultado real. Guarda su vínculo con el objetivo aunque cambie el orden de registro. Un vínculo nulo representa una serie adicional. |
 
@@ -56,4 +57,6 @@ Los límites de repeticiones son enteros positivos con mínimo menor o igual al 
 
 Ejemplo de Push. Press inclinado puede tener una primera serie de 5–8 reps, RIR 1 y 32,5 kg, seguida de dos series de 8–10 reps, RIR 2 y 30 kg. Si se registran 7 reps a 32,5 kg y RIR 2, ese resultado se guarda junto al primer objetivo. Un ejercicio nuevo tiene `ghost: null`.
 
-Para una sesión finalizada, el cierre guarda si está completa o parcial. Completa significa que se registraron todos los objetivos de trabajo, top set y back-off. Los adaptadores de almacenamiento validarán los datos al leer y escribir. Ciclos, catálogo ampliado y metadatos de sincronización siguen descritos en el modelo lógico. El prototipo actual aún usa sus datos de ejemplo. Su integración con estos tipos requiere migrar el registro por posición a identificadores de serie.
+Para una sesión finalizada, el cierre guarda si está completa o parcial. Completa significa que se registraron todos los objetivos de trabajo, top set y back-off. Los adaptadores de almacenamiento validarán los datos al leer y escribir. Ciclos, catálogo ampliado y metadatos de sincronización siguen descritos en el modelo lógico. El editor guarda rutinas y sus versiones localmente. Hoy y Entrenamiento todavía usan el plan de ejemplo. Para conectarlos con el editor, se migrará el registro por posición a identificadores de serie.
+
+Repetir un entrenamiento crea una sesión nueva con un identificador propio. Las dos sesiones quedan en el historial y la adherencia cuenta esa previsión como máximo una vez.

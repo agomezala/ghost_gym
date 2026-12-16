@@ -1,0 +1,424 @@
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ChevronRight, Dumbbell, Plus } from "lucide-react-native";
+import type { Exercise, Routine, RoutineExercise } from "./src/domain/training";
+import { read, write } from "./sessionStore";
+
+const storageKey = "gym-ghost:routines:v1";
+const teal = "#006c63";
+type Library = { routines: Routine[]; exercises: Exercise[] };
+type Fields = {
+  name: string;
+  count: string;
+  min: string;
+  max: string;
+  rir: string;
+  kg: string;
+};
+const empty: Fields = {
+  name: "",
+  count: "3",
+  min: "8",
+  max: "12",
+  rir: "2",
+  kg: "",
+};
+const id = () =>
+  globalThis.crypto?.randomUUID?.() ??
+  Date.now().toString(36) + Math.random().toString(36).slice(2);
+const latest = (routine: Routine) =>
+  routine.versions[routine.versions.length - 1];
+
+export default function Routines() {
+  const [library, setLibrary] = useState<Library>(() => {
+    try {
+      const stored = read(storageKey);
+      if (stored) return JSON.parse(stored);
+    } catch {}
+    return { routines: [], exercises: [] };
+  });
+  const [mode, setMode] = useState<"list" | "editor">("list");
+  const [routineId, setRoutineId] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [rows, setRows] = useState<RoutineExercise[]>([]);
+  const [catalog, setCatalog] = useState<Exercise[]>(library.exercises);
+  const [form, setForm] = useState<Fields | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [history, setHistory] = useState(false);
+  const routine = library.routines.find((item) => item.id === routineId);
+
+  function open(item?: Routine) {
+    setRoutineId(item?.id ?? null);
+    setName(item ? latest(item).name : "");
+    setRows(item ? [...latest(item).exercises] : []);
+    setCatalog(library.exercises);
+    setForm(null);
+    setError("");
+    setHistory(false);
+    setMode("editor");
+  }
+
+  function edit(row: RoutineExercise) {
+    const target = row.sets[0];
+    setEditing(row.id);
+    setError("");
+    setForm({
+      name: catalog.find((item) => item.id === row.exerciseId)?.name ?? "",
+      count: String(row.sets.length),
+      min: String(target.minReps),
+      max: String(target.maxReps),
+      rir: target.rir === null ? "" : String(target.rir),
+      kg: target.weightGrams === null ? "" : String(target.weightGrams / 1000),
+    });
+  }
+
+  function applyExercise() {
+    if (!form) return;
+    const label = form.name.trim();
+    const [count, min, max] = [form.count, form.min, form.max].map(Number);
+    const rir = form.rir.trim() ? Number(form.rir) : null;
+    const kg = form.kg.trim() ? Number(form.kg.replace(",", ".")) : null;
+    if (
+      !label ||
+      ![count, min, max].every((v) => Number.isSafeInteger(v) && v > 0) ||
+      count > 99 ||
+      min > max ||
+      (rir !== null && (!Number.isInteger(rir) || rir < 0 || rir > 10)) ||
+      (kg !== null &&
+        (!Number.isFinite(kg) ||
+          kg < 0 ||
+          !Number.isSafeInteger(Math.round(kg * 1000))))
+    ) {
+      setError(
+        "Revisa el nombre, las series (1–99), el rango de reps, el RIR (0–10) y el peso.",
+      );
+      return;
+    }
+    const previous = rows.find((row) => row.id === editing);
+    let exercise = catalog.find(
+      (item) => item.name.toLocaleLowerCase() === label.toLocaleLowerCase(),
+    );
+    if (!exercise) {
+      exercise = { id: id(), name: label };
+      setCatalog([...catalog, exercise]);
+    }
+    const sameExercise = previous?.exerciseId === exercise.id;
+    const row: RoutineExercise = {
+      id: sameExercise ? previous.id : id(),
+      exerciseId: exercise.id,
+      restSeconds: previous?.restSeconds ?? null,
+      sets: Array.from({ length: count }, (_, index) => ({
+        id: (sameExercise && previous.sets[index]?.id) || id(),
+        kind: "working",
+        minReps: min,
+        maxReps: max,
+        rir,
+        weightGrams: kg === null ? null : Math.round(kg * 1000),
+      })),
+    };
+    setRows(
+      editing
+        ? rows.map((item) => (item.id === editing ? row : item))
+        : [...rows, row],
+    );
+    setForm(null);
+    setEditing(null);
+    setError("");
+  }
+
+  function save() {
+    if (!name.trim() || !rows.length) {
+      setError("Ponle un nombre a la rutina y añade al menos un ejercicio.");
+      return;
+    }
+    const versions = routine?.versions ?? [];
+    const updated: Routine = {
+      id: routine?.id ?? id(),
+      versions: [
+        ...versions,
+        {
+          id: id(),
+          number: versions.length + 1,
+          createdAt: new Date().toISOString(),
+          name: name.trim(),
+          exercises: rows,
+        },
+      ],
+    };
+    const next: Library = {
+      exercises: catalog,
+      routines: routine
+        ? library.routines.map((item) =>
+            item.id === routine.id ? updated : item,
+          )
+        : [...library.routines, updated],
+    };
+    try {
+      write(JSON.stringify(next), storageKey);
+      setLibrary(next);
+      setMode("list");
+    } catch {
+      setError(
+        "No se pudo guardar en este dispositivo. Los cambios siguen abiertos.",
+      );
+    }
+  }
+
+  if (mode === "list")
+    return (
+      <View style={styles.stack}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => open()}
+          style={styles.primary}
+        >
+          <Plus size={19} color="white" />
+          <Text style={styles.primaryText}>Nueva rutina</Text>
+        </Pressable>
+        {library.routines.length ? (
+          library.routines.map((item) => {
+            const version = latest(item);
+            return (
+              <Pressable
+                accessibilityRole="button"
+                key={item.id}
+                onPress={() => open(item)}
+                style={[styles.card, styles.row]}
+              >
+                <Dumbbell size={20} color={teal} />
+                <View style={styles.grow}>
+                  <Text style={styles.heading}>{version.name}</Text>
+                  <Text style={styles.secondary}>
+                    {version.exercises.length} ejercicios · Versión{" "}
+                    {version.number}
+                  </Text>
+                </View>
+                <ChevronRight size={18} color={teal} />
+              </Pressable>
+            );
+          })
+        ) : (
+          <Text style={styles.secondary}>
+            Crea tu primera rutina para guardar los ejercicios y objetivos de un
+            día de entrenamiento.
+          </Text>
+        )}
+      </View>
+    );
+
+  return (
+    <View style={styles.stack}>
+      <View style={styles.row}>
+        <Control label="Cancelar" onPress={() => setMode("list")} />
+        {routine && (
+          <Control
+            label={history ? "Ocultar versiones" : "Ver versiones"}
+            onPress={() => setHistory(!history)}
+          />
+        )}
+      </View>
+      {history && routine && (
+        <View style={styles.card}>
+          {[...routine.versions].reverse().map((version) => (
+            <View key={version.id} style={styles.version}>
+              <Text style={styles.heading}>
+                Versión {version.number} · {version.name}
+              </Text>
+              {version.exercises.map((row) => (
+                <Text style={styles.secondary} key={row.id}>
+                  {catalog.find((item) => item.id === row.exerciseId)?.name} ·{" "}
+                  {summary(row)}
+                </Text>
+              ))}
+            </View>
+          ))}
+        </View>
+      )}
+      <View style={styles.card}>
+        <Field label="Nombre de la rutina" value={name} onChange={setName} />
+      </View>
+      {rows.map((row) => (
+        <Pressable
+          key={row.id}
+          accessibilityRole="button"
+          onPress={() => edit(row)}
+          style={[styles.card, styles.row]}
+        >
+          <View style={styles.grow}>
+            <Text style={styles.heading}>
+              {catalog.find((item) => item.id === row.exerciseId)?.name}
+            </Text>
+            <Text style={styles.secondary}>{summary(row)}</Text>
+          </View>
+          <ChevronRight size={18} color={teal} />
+        </Pressable>
+      ))}
+      {form ? (
+        <View style={styles.card}>
+          <Field
+            label="Nombre del ejercicio"
+            value={form.name}
+            onChange={(value) => setForm({ ...form, name: value })}
+          />
+          <View style={styles.fields}>
+            {(
+              [
+                ["count", "Series"],
+                ["min", "Reps mín."],
+                ["max", "Reps máx."],
+                ["rir", "RIR"],
+                ["kg", "Kg"],
+              ] as const
+            ).map(([key, label]) => (
+              <Field
+                key={key}
+                label={label}
+                value={form[key]}
+                numeric
+                onChange={(value) => setForm({ ...form, [key]: value })}
+              />
+            ))}
+          </View>
+          <View style={styles.row}>
+            <Control
+              label="Cancelar ejercicio"
+              onPress={() => {
+                setForm(null);
+                setError("");
+              }}
+            />
+            <Control
+              label={editing ? "Aplicar cambios" : "Añadir a rutina"}
+              onPress={applyExercise}
+            />
+          </View>
+        </View>
+      ) : (
+        <Control
+          label="+ Añadir ejercicio"
+          onPress={() => {
+            setEditing(null);
+            setError("");
+            setForm(empty);
+          }}
+        />
+      )}
+      {error !== "" && (
+        <Text accessibilityLiveRegion="polite" style={styles.error}>
+          {error}
+        </Text>
+      )}
+      {!form && (
+        <Pressable
+          accessibilityRole="button"
+          style={styles.primary}
+          onPress={save}
+        >
+          <Text style={styles.primaryText}>
+            {routine ? "Guardar nueva versión" : "Guardar rutina"}
+          </Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+function summary(row: RoutineExercise) {
+  const set = row.sets[0];
+  const reps =
+    set.minReps === set.maxReps ? set.minReps : `${set.minReps}–${set.maxReps}`;
+  return [
+    `${row.sets.length} × ${reps} reps`,
+    set.rir === null ? "" : `RIR ${set.rir}`,
+    set.weightGrams === null
+      ? ""
+      : `${String(set.weightGrams / 1000).replace(".", ",")} kg`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  numeric,
+}: {
+  label: string;
+  value: string;
+  onChange: (text: string) => void;
+  numeric?: boolean;
+}) {
+  return (
+    <View style={numeric ? styles.field : undefined}>
+      <Text style={styles.secondary}>{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        keyboardType={numeric ? "decimal-pad" : "default"}
+        value={value}
+        onChangeText={onChange}
+        style={styles.input}
+      />
+    </View>
+  );
+}
+
+function Control({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={styles.control}
+    >
+      <Text style={styles.controlText}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  stack: { gap: 12, marginTop: 16 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  grow: { flex: 1 },
+  card: {
+    padding: 16,
+    borderRadius: 20,
+    backgroundColor: "white",
+    borderWidth: 1,
+    borderColor: "#dfe8e8",
+    gap: 10,
+  },
+  heading: { fontSize: 17, fontWeight: "600", color: "#171b26" },
+  secondary: { fontSize: 14, color: "#535b6b" },
+  control: { minHeight: 44, justifyContent: "center", paddingHorizontal: 6 },
+  controlText: { fontSize: 15, fontWeight: "600", color: teal },
+  primary: {
+    minHeight: 48,
+    borderRadius: 25,
+    backgroundColor: teal,
+    flexDirection: "row",
+    gap: 7,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+  },
+  primaryText: { color: "white", fontSize: 16, fontWeight: "600" },
+  input: {
+    marginTop: 5,
+    minHeight: 44,
+    borderRadius: 11,
+    backgroundColor: "#f2f6f7",
+    paddingHorizontal: 9,
+    fontSize: 16,
+    color: "#171b26",
+  },
+  fields: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  field: { flexGrow: 1, flexBasis: 63 },
+  version: { gap: 4, paddingVertical: 5 },
+  error: { color: "#a83745", fontSize: 14 },
+});

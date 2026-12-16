@@ -1,3 +1,4 @@
+import Routines from "./Routines";
 import { read, write } from "./sessionStore";
 import { Calendar, shift, diff } from "./Calendar";
 import { useState, useEffect, useRef } from "react";
@@ -20,6 +21,7 @@ import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { LinearGradient } from "expo-linear-gradient";
 import {
   House,
+  ClipboardList,
   History,
   ChartNoAxesColumn,
   ChevronDown,
@@ -835,7 +837,7 @@ export default function App() {
             style={s.wrap}
             onTouchStart={({ nativeEvent: e }) => {
               touch.current =
-                page !== 2 && !sheet && e.touches.length === 1
+                page < 2 && !sheet && e.touches.length === 1
                   ? [e.touches[0].pageX, e.touches[0].pageY]
                   : null;
             }}
@@ -859,7 +861,7 @@ export default function App() {
               const canMinimize = minimizeFromTop.current;
               touch.current = null;
               minimizeFromTop.current = false;
-              if (!start || page === 2) return;
+              if (!start || page >= 2) return;
               const dx = e.changedTouches[0].pageX - start[0],
                 dy = e.changedTouches[0].pageY - start[1];
               if (
@@ -898,6 +900,7 @@ export default function App() {
                   : undefined
               }
               key={page + "-" + (workout ? active : 0)}
+              keyboardShouldPersistTaps="handled"
               contentContainerStyle={{ paddingBottom: 16 }}
               showsVerticalScrollIndicator={false}
             >
@@ -955,7 +958,11 @@ export default function App() {
                   )}
                   {!workout && (
                     <Text style={s.small}>
-                      {page === 2 ? "Datos de ejemplo" : "Ciclo 2 · PPL"}
+                      {page === 2
+                        ? "Datos de ejemplo"
+                        : page === 0
+                          ? "Ciclo 2 · PPL"
+                          : ""}
                     </Text>
                   )}
                 </View>
@@ -970,10 +977,14 @@ export default function App() {
                   </View>
                 ) : (
                   <Text style={s.title}>
-                    {workout ? exercise.name : "Progreso"}
+                    {workout
+                      ? exercise.name
+                      : page === 3
+                        ? "Rutina"
+                        : "Progreso"}
                   </Text>
                 )}
-                {page !== 2 && (
+                {page < 2 && (
                   <Text style={s.small}>
                     {workout
                       ? `Ejercicio ${active + 1} de ${routine.length}`
@@ -1359,6 +1370,7 @@ export default function App() {
                   </View>
                 </>
               )}
+              {page === 3 && <Routines />}
               {page === 2 && (
                 <>
                   <LinearGradient
@@ -1759,29 +1771,32 @@ export default function App() {
             )}
             {!workout && (
               <Glass>
-                {[House, ChartNoAxesColumn].map((Icon, i) => (
+                {[
+                  { Icon: House, id: 0, label: "Hoy" },
+                  { Icon: ClipboardList, id: 3, label: "Rutina" },
+                  { Icon: ChartNoAxesColumn, id: 2, label: "Progreso" },
+                ].map(({ Icon, id, label }) => (
                   <Pressable
-                    key={i}
+                    key={id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: page === id }}
                     onPress={() => {
-                      if (i === 0) pick(today);
-                      go(i * 2);
+                      if (id === 0) pick(today);
+                      go(id);
                     }}
                     style={[
                       s.tab,
                       {
                         backgroundColor:
-                          page === i * 2 ? "#d9f4ef" : "transparent",
+                          page === id ? "#d9f4ef" : "transparent",
                       },
                     ]}
                   >
-                    <Icon size={20} color={page === i * 2 ? mint : muted} />
+                    <Icon size={20} color={page === id ? mint : muted} />
                     <Text
-                      style={[
-                        s.small,
-                        { color: page === i * 2 ? mint : muted },
-                      ]}
+                      style={[s.small, { color: page === id ? mint : muted }]}
                     >
-                      {i ? "Progreso" : "Hoy"}
+                      {label}
                     </Text>
                   </Pressable>
                 ))}

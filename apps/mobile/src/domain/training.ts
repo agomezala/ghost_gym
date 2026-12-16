@@ -28,6 +28,13 @@ export interface RoutineExercise {
 // One routine represents a training day, such as Push or Pull.
 export interface Routine {
   readonly id: EntityId;
+  readonly versions: readonly RoutineVersion[];
+}
+
+export interface RoutineVersion {
+  readonly id: EntityId;
+  readonly number: number;
+  readonly createdAt: Instant;
   readonly name: string;
   readonly exercises: readonly RoutineExercise[];
 }
@@ -35,6 +42,7 @@ export interface Routine {
 export interface PlannedWorkout {
   readonly id: EntityId;
   readonly routineId: EntityId;
+  readonly routineVersionId?: EntityId;
   readonly localDate: LocalDate;
 }
 
@@ -73,6 +81,7 @@ interface SessionBase {
   readonly id: EntityId;
   readonly plannedWorkoutId: EntityId;
   readonly localDate: LocalDate;
+  readonly routineVersionId: EntityId;
   readonly routineName: string;
   readonly startedAt: Instant;
   readonly exercises: readonly SessionExercise[];
