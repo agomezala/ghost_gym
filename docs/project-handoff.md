@@ -187,7 +187,7 @@ Se decidió convertirlo en un área de analítica, evitando repetir la tabla de 
 - Trabajo por músculo: series efectivas atribuidas al músculo principal, en barras comparativas por año. Los músculos secundarios aún no se suman como series indirectas. Esta información mide trabajo registrado, no crecimiento muscular.
 - Fuerza por ejercicio: mejor e1RM estimado del periodo, comparación con el anterior y porcentaje si hay referencias válidas.
 - Sin historial previo se muestran guiones, evitando inventar resultados.
-- Progreso muestra las propuestas de carga de la sesión cerrada y permite aprobarlas.
+- Progreso muestra los objetivos superados de la sesión cerrada. La confirmación de una subida de peso se presenta al abrir el ejercicio en la siguiente sesión elegible.
 
 ## 8. Ghost, PR y progresión
 
@@ -212,10 +212,10 @@ Los récords que se muestran en el resumen actual corresponden a mejoras del e1R
 La estrategia se configura en el ciclo. Una misma rutina puede reutilizarse en ciclos con estrategias distintas.
 
 - **Básica** conserva los objetivos base.
-- **Doble progresión** evalúa las series de trabajo al concluir. Requiere el máximo del rango en todas las series, una misma carga registrada y, cuando hay objetivo RIR, que todas lo cumplan al menos. En ese caso propone carga anterior más incremento del ejercicio o, en su ausencia, el del ciclo. Una subida solo pasa a futuras sesiones equivalentes del mismo ciclo si el usuario la acepta en Progreso. No reescribe sesiones iniciadas.
-- **Ondulante simplificada** alterna el rango y carga base con semanas pares que restan dos reps y suben el peso base mediante un porcentaje configurable. Sin carga base aún no calcula kilos. Falta definir descarga y programación ondulante más completa.
+- **Doble progresión** evalúa las series de trabajo al concluir. Requiere el máximo del rango en todas las series, una misma carga registrada y, cuando hay objetivo RIR, que todas lo cumplan al menos. En ese caso propone carga anterior más incremento del ejercicio o, en su ausencia, el del ciclo. Una subida aparece como propuesta en la siguiente sesión equivalente del mismo ciclo y se aplica si el usuario la acepta antes de guardar series de ese ejercicio. Si la rechaza, mantiene la última carga registrada. No reescribe series guardadas.
+- **Ondulante simplificada** alterna el rango y carga base con semanas pares que restan dos reps y suben el peso base mediante un porcentaje configurable. Cuando hay una sesión anterior del ciclo, se comprueba que haya cumplido el mínimo del rango y el RIR indicado antes de proponer una carga mayor en la siguiente sesión. La carga planificada o el porcentaje de la semana intensa determina el aumento. Se confirma antes de registrar series. Falta definir descarga y programación ondulante más completa.
 
-Ejemplo de doble progresión: 3 × 6–10 RIR 2 a 30 kg. Con 10/10/9 se mantiene la carga. Con 10/10/10 y RIR 2 o superior en las tres, con incremento 2,5 kg propone 32,5 kg. Si el incremento de ese ejercicio es 5 kg, propone 35 kg. Alcanzar el máximo con RIR 1 no cumple la regla. El cumplimiento de la progresión y ganar al Ghost son conceptos distintos.
+Ejemplo de doble progresión: 3 × 6–10 RIR 2 a 30 kg. Con 10/10/9 se mantiene la carga. Con 10/10/10 y RIR 2 o superior en las tres, con incremento 2,5 kg propone 32,5 kg. Si el incremento de ese ejercicio es 5 kg, propone 35 kg. Alcanzar el máximo con RIR 1 no cumple la regla. El cumplimiento de la progresión y ganar al Ghost son conceptos distintos. La progresión básica muestra cumplimiento de objetivos de reps y RIR sin recomendar una subida. El aviso de objetivo superado aparece al terminar el ejercicio y en el cierre de sesión.
 
 ## 9. Persistencia y protección de datos
 

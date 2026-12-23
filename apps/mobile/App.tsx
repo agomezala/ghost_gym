@@ -5,10 +5,15 @@ import WorkoutDayMark, {
 } from "./WorkoutDayMark";
 import { routineColor } from "./routineColors";
 import ProgressOverview from "./ProgressOverview";
-import { suggestDoubleProgression } from "./src/domain/planning";
+import {
+  progressionGoalMet,
+  suggestDoubleProgression,
+} from "./src/domain/planning";
 import {
   asPerformance,
   dateKey,
+  effectiveProgression,
+  recordsForExercise,
   prepareScheduledWorkout,
   readAgenda,
   workoutStorageKey,
@@ -343,17 +348,17 @@ export default function App() {
   const [agenda, setAgenda] = useState(readAgenda);
   const plannedMode = agenda.usesPlanning;
   const plannedDay = agenda.dates.get(dateKey(date));
-  const scheduled = useMemo(
+  const prepared = useMemo(
     () => prepareScheduledWorkout(plannedDay, dateKey(date), agenda.dates),
     [plannedDay, date, agenda],
   );
-  const routine = displayRoutine(scheduled);
-  const sessionKey = scheduled ? workoutStorageKey(scheduled) : undefined;
-  const [initial] = useState(() =>
-    plannedMode && !scheduled
-      ? initialSession(routine)
-      : restore(routine, sessionKey),
-  );
+  const sessionKey = prepared ? workoutStorageKey(prepared) : undefined;
+  const [initial] = useState(() => {
+    const initialRoutine = displayRoutine(prepared);
+    return plannedMode && !prepared
+      ? initialSession(initialRoutine)
+      : restore(initialRoutine, sessionKey);
+  });
   const [startExercise, setStartExercise] = useState(0);
   const [sheet, open] = useState<Sheet>(null),
     [error, fail] = useState(false);
@@ -376,6 +381,27 @@ export default function App() {
     [excluded, exclude] = useState(initial.excluded),
     [finish, finishAt] = useState(initial.finish);
   const running = !!start && !finish;
+  const scheduled =
+    start && prepared && snapshot?.id === prepared.id
+      ? {
+          ...snapshot,
+          name: prepared.name,
+          exercises: snapshot.exercises.map((item) => {
+            const current = prepared.exercises.find(
+              (other) =>
+                other.id === item.id && other.exerciseId === item.exerciseId,
+            );
+            return current
+              ? {
+                  ...item,
+                  name: current.name,
+                  weightIncrementGrams: current.weightIncrementGrams,
+                }
+              : item;
+          }),
+        }
+      : prepared;
+  const routine = displayRoutine(scheduled);
 
   const [page, go] = useState(0),
     [log, update] = useState(initial.log),
@@ -560,36 +586,78 @@ export default function App() {
   const finishedExercises = log.filter(
     (row, i) => row.length === routine[i].seriesCount,
   ).length;
-  const suggestions =
-    finish && scheduled && plannedDay?.cycle.progression
-      ? scheduled.exercises.flatMap((item, i) => {
-          if (!item.id) return [];
-          const records = (log[i] ?? []).map((count, index) => {
-            const target = item.targets[index];
-            return {
-              ...asPerformance(count, actual[i]?.[index], target),
-              targetId: target.id,
-              id: target.id,
-              kind: target.kind,
-              recordedAt: new Date(finish).toISOString(),
-            };
+  const objectiveResults =
+    scheduled?.exercises.map((item, i) => {
+      const progression = effectiveProgression(
+        plannedDay?.cycle.progression,
+        item,
+      );
+      const records = recordsForExercise(item, log[i] ?? [], actual[i], finish);
+      const met = progressionGoalMet(progression, item.targets, records);
+      const proposal = suggestDoubleProgression(
+        progression,
+        item.targets,
+        records,
+      );
+      return { name: item.name, met, proposal };
+    }) ?? [];
+  const achieved = objectiveResults.filter((result) => result.met);
+  const pendingRecommendation = scheduled?.exercises[active]?.recommendation;
+
+  function decideRecommendation(accept: boolean) {
+    if (
+      !scheduled ||
+      !pendingRecommendation ||
+      pendingRecommendation.decision ||
+      !running ||
+      sets.length
+    )
+      return;
+    const updated = {
+      ...scheduled,
+      exercises: scheduled.exercises.map((item, i) =>
+        i === active
+          ? {
+              ...item,
+              recommendation: {
+                ...pendingRecommendation,
+                decision: accept
+                  ? ("accepted" as const)
+                  : ("dismissed" as const),
+              },
+              targets: accept
+                ? item.targets.map((target) =>
+                    target.kind === "working"
+                      ? {
+                          ...target,
+                          weightGrams:
+                            pendingRecommendation.suggestedWeightGrams,
+                        }
+                      : target,
+                  )
+                : item.targets,
+            }
+          : item,
+      ),
+    };
+    if (accept) {
+      setActual((old) =>
+        old.map((row, i) => {
+          if (i !== active) return row;
+          const revised = { ...row };
+          updated.exercises[active].targets.forEach((target, index) => {
+            if (target.kind === "working" && revised[index])
+              revised[index] = {
+                ...revised[index],
+                kg: String(pendingRecommendation.suggestedWeightGrams / 1000),
+              };
           });
-          const suggestion = suggestDoubleProgression(
-            plannedDay.cycle.progression?.kind === "double" &&
-              item.weightIncrementGrams
-              ? {
-                  ...plannedDay.cycle.progression,
-                  incrementGrams: item.weightIncrementGrams,
-                }
-              : plannedDay.cycle.progression!,
-            item.targets,
-            records,
-          );
-          return suggestion
-            ? [{ id: item.id, name: item.name, ...suggestion }]
-            : [];
-        })
-      : [];
+          return revised;
+        }),
+      );
+    }
+    setSnapshot(updated);
+  }
   const comparisons = log.map((row, i) =>
     comparePerformance(row, routine[i], actual[i]),
   );
@@ -987,6 +1055,27 @@ export default function App() {
                           <Text style={s.bold}>{value}</Text>
                         </View>
                       ))}
+                      {!!achieved.length && (
+                        <View style={{ marginVertical: 8, gap: 6 }}>
+                          <Text style={[s.bold, { color: mint }]}>
+                            Objetivos superados · {achieved.length}
+                          </Text>
+                          {achieved.map((item, i) => (
+                            <View key={i} style={{ gap: 3 }}>
+                              <Text style={s.small}>✓ {item.name}</Text>
+                              {item.proposal && (
+                                <Text style={s.previous}>
+                                  Próxima sesión: sugerencia de{" "}
+                                  {format(
+                                    item.proposal.suggestedWeightGrams / 1000,
+                                  )}{" "}
+                                  kg
+                                </Text>
+                              )}
+                            </View>
+                          ))}
+                        </View>
+                      )}
                       <Text style={[s.small, { marginVertical: 16 }]}>
                         {!logged
                           ? "Registra al menos una serie para guardar."
@@ -1626,40 +1715,19 @@ export default function App() {
                 </>
               )}
               {page === 3 && <Routines />}
-              {page === 2 && suggestions.length > 0 && (
+              {page === 2 && !!finish && !!achieved.length && (
                 <View style={s.card}>
-                  <Text style={s.tag}>DOBLE PROGRESIÓN</Text>
-                  {suggestions.map((item) => (
-                    <View key={item.id} style={{ paddingVertical: 8, gap: 5 }}>
-                      <Text style={s.bold}>{item.name}</Text>
-                      <Text style={s.small}>
-                        {format(item.previousWeightGrams / 1000)} →{" "}
-                        {format(item.suggestedWeightGrams / 1000)} kg
-                      </Text>
-                      {acceptedLoads[item.id] === item.suggestedWeightGrams ? (
-                        <Text style={s.previous}>
-                          Confirmado para las próximas sesiones
+                  <Text style={s.tag}>
+                    OBJETIVOS SUPERADOS · {achieved.length}
+                  </Text>
+                  {achieved.map((item, i) => (
+                    <View key={i} style={{ paddingVertical: 6, gap: 5 }}>
+                      <Text style={s.bold}>✓ {item.name}</Text>
+                      {item.proposal && (
+                        <Text style={s.small}>
+                          Próxima sesión: sugerencia de{" "}
+                          {format(item.proposal.suggestedWeightGrams / 1000)} kg
                         </Text>
-                      ) : (
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={() =>
-                            setAcceptedLoads((old) => ({
-                              ...old,
-                              [item.id]: item.suggestedWeightGrams,
-                            }))
-                          }
-                          style={{
-                            minHeight: 44,
-                            justifyContent: "center",
-                            alignSelf: "flex-start",
-                          }}
-                        >
-                          <Text style={[s.bold, { color: mint }]}>
-                            Aplicar {format(item.suggestedWeightGrams / 1000)}{" "}
-                            kg
-                          </Text>
-                        </Pressable>
                       )}
                     </View>
                   ))}
@@ -1743,6 +1811,70 @@ export default function App() {
                       </Text>
                     </Pressable>
                   </View>
+                  {running &&
+                    !sets.length &&
+                    pendingRecommendation &&
+                    !pendingRecommendation.decision && (
+                      <View
+                        style={[
+                          s.card,
+                          { marginTop: 8, borderColor: "#9bc9bf", gap: 6 },
+                        ]}
+                      >
+                        <Text style={[s.bold, { color: mint }]}>
+                          Objetivo anterior superado
+                        </Text>
+                        <Text style={s.small}>
+                          {format(
+                            pendingRecommendation.previousWeightGrams / 1000,
+                          )}{" "}
+                          →{" "}
+                          {format(
+                            pendingRecommendation.suggestedWeightGrams / 1000,
+                          )}{" "}
+                          kg
+                        </Text>
+                        <View style={[s.row, { gap: 8 }]}>
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() => decideRecommendation(false)}
+                            style={{
+                              flex: 1,
+                              minHeight: 44,
+                              justifyContent: "center",
+                              alignItems: "center",
+                              borderRadius: 22,
+                              backgroundColor: "#edf1f3",
+                            }}
+                          >
+                            <Text style={[s.small, { fontWeight: "600" }]}>
+                              Mantener peso
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() => decideRecommendation(true)}
+                            style={{
+                              flex: 1,
+                              minHeight: 44,
+                              justifyContent: "center",
+                              alignItems: "center",
+                              borderRadius: 22,
+                              backgroundColor: mint,
+                            }}
+                          >
+                            <Text style={{ color: "white", fontWeight: "600" }}>
+                              Aplicar{" "}
+                              {format(
+                                pendingRecommendation.suggestedWeightGrams /
+                                  1000,
+                              )}{" "}
+                              kg
+                            </Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    )}
                   {notesOpen && (
                     <TextInput
                       multiline
@@ -2014,6 +2146,36 @@ export default function App() {
                     </View>
                   );
                 })()}
+              {workout && done && objectiveResults[active]?.met && (
+                <View
+                  style={[
+                    s.row,
+                    {
+                      backgroundColor: "#d4f3ec",
+                      borderRadius: 13,
+                      padding: 12,
+                      marginTop: 10,
+                    },
+                  ]}
+                >
+                  <Check size={18} color={mint} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[s.bold, { color: mint }]}>
+                      Objetivo superado
+                    </Text>
+                    {!!objectiveResults[active].proposal && (
+                      <Text style={s.small}>
+                        Sugerencia próxima sesión:{" "}
+                        {format(
+                          objectiveResults[active].proposal!
+                            .suggestedWeightGrams / 1000,
+                        )}{" "}
+                        kg
+                      </Text>
+                    )}
+                  </View>
+                </View>
+              )}
               {workout &&
                 done &&
                 !!exercise.ghost.length &&

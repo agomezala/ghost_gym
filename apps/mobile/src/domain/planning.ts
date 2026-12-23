@@ -102,6 +102,47 @@ export function targetForWeek(
   };
 }
 
+// A cycle evaluates its own goal independently from the Ghost result.
+export function progressionGoalMet(
+  progression: CycleProgression,
+  targets: readonly SetTarget[],
+  records: readonly RecordedSet[],
+) {
+  const relevant = targets.filter((target) =>
+    progression.kind === "double"
+      ? target.kind === "working"
+      : target.kind !== "warmup",
+  );
+  if (!relevant.length) return false;
+  const byTarget = new Map(records.map((record) => [record.targetId, record]));
+  return relevant.every((target) => {
+    const record = byTarget.get(target.id);
+    return (
+      !!record &&
+      record.kind === target.kind &&
+      record.reps >=
+        (progression.kind === "double" ? target.maxReps : target.minReps) &&
+      (target.rir === null || (record.rir !== null && record.rir >= target.rir))
+    );
+  });
+}
+
+export function commonWorkingWeight(
+  targets: readonly SetTarget[],
+  records: readonly RecordedSet[],
+) {
+  const working = targets.filter((target) => target.kind === "working");
+  if (!working.length) return null;
+  const byTarget = new Map(records.map((record) => [record.targetId, record]));
+  const first = byTarget.get(working[0].id)?.weightGrams;
+  if (
+    !first ||
+    !working.every((target) => byTarget.get(target.id)?.weightGrams === first)
+  )
+    return null;
+  return first;
+}
+
 // The caller supplies the targets and sets from one finished occurrence of the exercise.
 export function suggestDoubleProgression(
   progression: CycleProgression,

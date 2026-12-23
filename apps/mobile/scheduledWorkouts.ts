@@ -1,6 +1,14 @@
 import { read, write } from "./sessionStore";
-import { targetForWeek, workoutsForWeek } from "./src/domain/planning";
+import {
+  commonWorkingWeight,
+  progressionGoalMet,
+  suggestDoubleProgression,
+  targetForWeek,
+  workoutsForWeek,
+} from "./src/domain/planning";
 import type {
+  CycleProgression,
+  RecordedSet,
   Exercise,
   MuscleGroup,
   Routine,
@@ -23,6 +31,12 @@ export type LoggedPerformance = {
   weightGrams: number | null;
   rir: number | null;
 };
+export type LoadRecommendation = {
+  sourceWorkoutId: string;
+  previousWeightGrams: number;
+  suggestedWeightGrams: number;
+  decision?: "accepted" | "dismissed";
+};
 export type ScheduledExercise = {
   id?: string;
   exerciseId?: string;
@@ -32,6 +46,7 @@ export type ScheduledExercise = {
   targets: SetTarget[];
   restSeconds: number | null;
   ghost?: LoggedPerformance[];
+  recommendation?: LoadRecommendation;
 };
 export type ScheduledWorkout = {
   id: string;
@@ -303,6 +318,50 @@ export function asPerformance(
   };
 }
 
+export function effectiveProgression(
+  progression: CycleProgression | undefined,
+  item: ScheduledExercise,
+): CycleProgression {
+  if (progression?.kind === "double" && item.weightIncrementGrams)
+    return { ...progression, incrementGrams: item.weightIncrementGrams };
+  return progression ?? { kind: "manual" };
+}
+
+export function recordsForExercise(
+  item: ScheduledExercise,
+  reps: number[],
+  actual: Record<number, { kg: string; rir: string }> | undefined,
+  finish = 0,
+): RecordedSet[] {
+  return reps.flatMap((count, index) => {
+    const target = item.targets[index];
+    return target
+      ? [
+          {
+            ...asPerformance(count, actual?.[index], target),
+            targetId: target.id,
+            id: target.id,
+            kind: target.kind,
+            recordedAt: new Date(finish).toISOString(),
+          },
+        ]
+      : [];
+  });
+}
+
+function sameSlot(a: ScheduledExercise, b: ScheduledExercise) {
+  return (
+    !!a.id &&
+    a.id === b.id &&
+    a.exerciseId === b.exerciseId &&
+    a.targets.length === b.targets.length &&
+    a.targets.every(
+      (target, i) =>
+        target.id === b.targets[i].id && target.kind === b.targets[i].kind,
+    )
+  );
+}
+
 function equivalent(a: ScheduledExercise, b: ScheduledExercise) {
   return (
     !!a.id &&
@@ -360,49 +419,129 @@ export function prepareScheduledWorkout(
               workout: record.snapshot ?? previous,
               record,
               cycleId: entry.cycle.id,
+              week: entry.week,
             },
           ]
         : [];
     });
-  const double = day.cycle.progression?.kind === "double";
   return {
     ...workout,
     exercises: workout.exercises.map((item) => {
+      const progression = effectiveProgression(day.cycle.progression, item);
       let ghost: LoggedPerformance[] | undefined;
-      let accepted: number | undefined;
+      let previous:
+        | {
+            item: ScheduledExercise;
+            records: RecordedSet[];
+            entry: (typeof prior)[number];
+          }
+        | undefined;
       for (const entry of prior) {
         const index = entry.workout.exercises.findIndex((other) =>
           equivalent(item, other),
         );
-        if (index < 0) continue;
-        const source = entry.workout.exercises[index];
-        const reps = entry.record.log?.[index];
-        if (!ghost && reps?.length === source.targets.length)
-          ghost = reps.map((count, i) =>
-            asPerformance(
-              count,
-              entry.record.actual?.[index]?.[i],
-              source.targets[i],
-            ),
-          );
-        if (
-          double &&
-          accepted === undefined &&
-          entry.cycleId === day.cycle.id &&
-          item.id
-        )
-          accepted = entry.record.acceptedLoads?.[item.id];
-        if (ghost && (!double || accepted !== undefined)) break;
-      }
-      const targets =
-        accepted === undefined
-          ? item.targets
-          : item.targets.map((target) =>
-              target.kind === "working"
-                ? { ...target, weightGrams: accepted! }
-                : target,
+        if (index >= 0 && !ghost) {
+          const source = entry.workout.exercises[index];
+          const reps = entry.record.log?.[index];
+          if (reps?.length === source.targets.length)
+            ghost = reps.map((count, i) =>
+              asPerformance(
+                count,
+                entry.record.actual?.[index]?.[i],
+                source.targets[i],
+              ),
             );
-      return { ...item, targets, ghost };
+        }
+        if (
+          !previous &&
+          progression.kind !== "manual" &&
+          entry.cycleId === day.cycle.id
+        ) {
+          const position = entry.workout.exercises.findIndex((other) =>
+            progression.kind === "double"
+              ? equivalent(item, other)
+              : sameSlot(item, other),
+          );
+          if (position >= 0 && entry.record.log?.[position]?.length) {
+            const source = entry.workout.exercises[position];
+            previous = {
+              item: source,
+              records: recordsForExercise(
+                source,
+                entry.record.log[position],
+                entry.record.actual?.[position],
+                entry.record.finish,
+              ),
+              entry,
+            };
+          }
+        }
+        if (ghost && (progression.kind === "manual" || previous)) break;
+      }
+      let targets = item.targets;
+      let recommendation: LoadRecommendation | undefined;
+      if (previous) {
+        const actualWeight = commonWorkingWeight(
+          previous.item.targets,
+          previous.records,
+        );
+        const description = progressionGoalMet(
+          progression,
+          previous.item.targets,
+          previous.records,
+        );
+        const setWorkingWeight = (grams: number) =>
+          (targets = targets.map((target) =>
+            target.kind === "working"
+              ? { ...target, weightGrams: grams }
+              : target,
+          ));
+        if (progression.kind === "double" && actualWeight !== null) {
+          // Keep the most recent performed load. Only a legacy explicitly accepted
+          // increase from the previous release can already be applied here.
+          setWorkingWeight(actualWeight);
+          const proposal = suggestDoubleProgression(
+            progression,
+            previous.item.targets,
+            previous.records,
+          );
+          const legacyAccepted = item.id
+            ? previous.entry.record.acceptedLoads?.[item.id]
+            : undefined;
+          if (proposal && legacyAccepted === proposal.suggestedWeightGrams)
+            setWorkingWeight(legacyAccepted);
+          else if (proposal)
+            recommendation = {
+              sourceWorkoutId: previous.entry.workout.id,
+              ...proposal,
+            };
+        }
+        if (progression.kind === "undulating" && actualWeight !== null) {
+          const planned = targets.find(
+            (target) => target.kind === "working",
+          )?.weightGrams;
+          const heavyTransition =
+            day.week % 2 === 0 && previous.entry.week % 2 !== 0;
+          const desired =
+            planned ??
+            (heavyTransition
+              ? Math.round(
+                  actualWeight *
+                    (1 + progression.heavyWeekIncreasePercent / 100),
+                )
+              : actualWeight);
+          if (desired > actualWeight) {
+            setWorkingWeight(actualWeight);
+            if (description)
+              recommendation = {
+                sourceWorkoutId: previous.entry.workout.id,
+                previousWeightGrams: actualWeight,
+                suggestedWeightGrams: desired,
+              };
+          }
+        }
+      }
+      return { ...item, targets, ghost, recommendation };
     }),
   };
 }
