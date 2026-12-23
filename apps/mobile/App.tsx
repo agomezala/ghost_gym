@@ -58,12 +58,6 @@ import {
   Plus,
   Check,
 } from "lucide-react-native";
-import Svg, {
-  Path,
-  Defs,
-  LinearGradient as Paint,
-  Stop,
-} from "react-native-svg";
 
 const demoRoutine = [
   { name: "Press inclinado", kg: 30, rir: 2, range: "6–10", ghost: [10, 9, 8] },
@@ -245,29 +239,6 @@ function GhostResult({ percent, metric }: { percent: number; metric: string }) {
 
 const mint = "#006c63",
   muted = "#535b6b";
-function Mark({ size = 38 }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 100 100">
-      <Defs>
-        <Paint id="ghost" x1="0%" y1="0%" x2="95%" y2="100%">
-          <Stop offset="0" stopColor="#70dfd4" />
-          <Stop offset=".48" stopColor="#62c4cf" />
-          <Stop offset="1" stopColor="#a184fd" />
-        </Paint>
-      </Defs>
-      <Path
-        fill="url(#ghost)"
-        d="M13 84L17 43C21 0 86 0 86 46V83Q86 93 77 88L64 79L52 89Q48 92 44 89L32 79L20 88Q12 93 13 84Z"
-      />
-      <Path
-        d="M42 42v10m21-10v10"
-        stroke="#131923"
-        strokeWidth="8"
-        strokeLinecap="round"
-      />
-    </Svg>
-  );
-}
 function Glass({ children }: { children: React.ReactNode }) {
   const style = [s.glass, s.row];
   return isLiquidGlassAvailable() ? (
@@ -1369,16 +1340,15 @@ export default function App() {
                     : undefined
                 }
               >
-                <View
-                  style={[
-                    s.row,
-                    { height: 62 },
-                    workout &&
+                {workout && (
+                  <View
+                    style={[
+                      s.row,
+                      { height: 62 },
                       Platform.OS === "web" &&
-                      ({ touchAction: "none" } as object),
-                  ]}
-                >
-                  {workout ? (
+                        ({ touchAction: "none" } as object),
+                    ]}
+                  >
                     <Pressable
                       accessibilityLabel="Volver a Hoy"
                       onPress={() => go(0)}
@@ -1387,42 +1357,21 @@ export default function App() {
                         <ChevronDown color="#171b26" />
                       </Glass>
                     </Pressable>
-                  ) : (
-                    <Mark />
-                  )}
-                  <View
-                    style={[
-                      s.row,
-                      {
-                        flex: 1,
-                        marginLeft: 9,
-                        justifyContent: "flex-start",
-                        gap: 10,
-                      },
-                    ]}
-                  >
-                    <Text style={s.bold}>{workout ? clock : "Gym Ghost"}</Text>
-                  </View>
-                  {workout && running && (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Opciones de sesión"
-                      style={s.circle}
-                      onPress={() => open("menu")}
-                    >
-                      <Ellipsis size={20} color={mint} />
-                    </Pressable>
-                  )}
-                  {!workout && (
-                    <Text style={s.small}>
-                      {page === 0
-                        ? plannedMode
-                          ? (plannedDay?.cycle.name ?? "")
-                          : "Ciclo 2 · PPL"
-                        : ""}
+                    <Text style={[s.bold, { flex: 1, marginLeft: 9 }]}>
+                      {clock}
                     </Text>
-                  )}
-                </View>
+                    {running && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Opciones de sesión"
+                        style={s.circle}
+                        onPress={() => open("menu")}
+                      >
+                        <Ellipsis size={20} color={mint} />
+                      </Pressable>
+                    )}
+                  </View>
+                )}
                 {page === 0 ? (
                   <View style={s.row}>
                     <Calendar
@@ -1432,6 +1381,14 @@ export default function App() {
                       dayInfo={dayInfo}
                       title={dateTitle}
                     />
+                    <Text
+                      numberOfLines={1}
+                      style={[s.small, { flex: 1, textAlign: "right" }]}
+                    >
+                      {plannedMode
+                        ? (plannedDay?.cycle.name ?? "")
+                        : "Ciclo 2 · PPL"}
+                    </Text>
                   </View>
                 ) : (
                   <Text style={s.title}>
