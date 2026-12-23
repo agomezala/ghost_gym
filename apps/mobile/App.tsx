@@ -1,3 +1,4 @@
+import BackupView from "./BackupView";
 import { readGymSettings } from "./gymSettings";
 import useWorkoutGuard, { type GuardSession } from "./useWorkoutGuard";
 import MoveExercises from "./MoveExercises";
@@ -45,6 +46,7 @@ import { StatusBar } from "expo-status-bar";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { LinearGradient } from "expo-linear-gradient";
 import {
+  DatabaseBackup,
   House,
   ClipboardList,
   History,
@@ -282,7 +284,8 @@ const groups: Record<string, MetricItem[]> = {
   ],
 };
 const timestamp = Date.now;
-type Sheet = "move" | "start" | "menu" | "finish" | "discard" | "reset" | null;
+type Sheet =
+  "backup" | "move" | "start" | "menu" | "finish" | "discard" | "reset" | null;
 function initialSession(routine: DisplayRoutine) {
   return {
     start: 0,
@@ -1040,19 +1043,23 @@ export default function App() {
                   <Text
                     style={[s.bold, { textAlign: "center", marginBottom: 14 }]}
                   >
-                    {sheet === "move"
-                      ? "Mover ejercicios"
-                      : sheet === "start"
-                        ? "¿Iniciar entrenamiento?"
-                        : sheet === "menu"
-                          ? routineName + " · " + clock
-                          : sheet === "finish"
-                            ? "Finalizar entrenamiento"
-                            : sheet === "reset"
-                              ? "¿Repetir el entrenamiento?"
-                              : "¿Descartar entrenamiento?"}
+                    {sheet === "backup"
+                      ? "Copias de seguridad"
+                      : sheet === "move"
+                        ? "Mover ejercicios"
+                        : sheet === "start"
+                          ? "¿Iniciar entrenamiento?"
+                          : sheet === "menu"
+                            ? routineName + " · " + clock
+                            : sheet === "finish"
+                              ? "Finalizar entrenamiento"
+                              : sheet === "reset"
+                                ? "¿Repetir el entrenamiento?"
+                                : "¿Descartar entrenamiento?"}
                   </Text>
-                  {sheet === "move" ? (
+                  {sheet === "backup" ? (
+                    <BackupView />
+                  ) : sheet === "move" ? (
                     <MoveExercises
                       date={date}
                       today={today}
@@ -1391,9 +1398,25 @@ export default function App() {
                     </Text>
                   </View>
                 ) : (
-                  <Text style={s.title}>
-                    {workout ? exercise.name : page === 3 ? "Plan" : "Progreso"}
-                  </Text>
+                  <View style={s.row}>
+                    <Text style={[s.title, { flexShrink: 1 }]}>
+                      {workout
+                        ? exercise.name
+                        : page === 3
+                          ? "Plan"
+                          : "Progreso"}
+                    </Text>
+                    {page === 3 && Platform.OS === "web" && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Copias de seguridad"
+                        style={s.circle}
+                        onPress={() => open("backup")}
+                      >
+                        <DatabaseBackup size={20} color={mint} />
+                      </Pressable>
+                    )}
+                  </View>
                 )}
                 {page < 2 && (
                   <Text style={s.small}>

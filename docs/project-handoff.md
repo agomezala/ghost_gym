@@ -242,7 +242,7 @@ Reglas para futuros cambios:
 - Las pruebas con fixtures se ejecutan en un contexto desechable y un origen de prueba ficticio, separado de gh-pages y la IP local.
 - Las publicaciones permiten actualizar el código sin cambiar el origen de almacenamiento. Aun así, borrar datos del navegador, cambiar de dispositivo o sufrir una expulsión del almacenamiento puede causar pérdida de datos.
 - La web publicada aún no tiene service worker ni arranque offline garantizado. El adaptador nativo local existe, pero falta la verificación en el iPhone. El temporizador no tiene avisos externos garantizados tras bloquear el teléfono o cerrar la pestaña.
-- Copia/exportación e importación todavía no están disponibles. Son la siguiente protección importante antes de acumular mucho historial. Luego se implementará sincronización con Supabase, autenticación, aislamiento por usuario, cola de operaciones y manejo de conflictos.
+- En la web, Plan ofrece copias de seguridad completas en JSON versionado, con validación, vista previa y confirmación de sustitución. La importación utiliza un diario temporal para recuperar el estado anterior si se interrumpe. El archivo incluye también los ajustes del gimnasio; se guarda localmente. Luego se implementará sincronización con Supabase, autenticación, aislamiento por usuario, cola de operaciones y manejo de conflictos.
 
 No transportar datos personales, tokens, contraseñas o credenciales a este repositorio. La publicación estática no debe contener ningún registro personal del usuario.
 
@@ -275,7 +275,7 @@ La estrategia de trabajo ha sido commits descriptivos pequeños, comprobación d
 
 ## 11. Pendientes y orden recomendado
 
-1. **Protección del historial.** Exportación/importación JSON completa con formato versionado, validación y restauración segura. No modificar datos existentes si falla una importación. Integrar migraciones y verificar que una sesión activa se recupera.
+1. **Protección del historial.** Exportación/importación JSON disponible en la web. Integrar migraciones futuras y extender las copias a la aplicación nativa.
 2. **Prueba real de entrenamiento.** Completar dos vueltas de PPL en iPhone, incluido cambio de día, traslado de pendientes, edición de reps/RIR/kg, descanso y confirmación de cierre. Revisar fricción antes de añadir funciones.
 3. **Robustez del dominio.** Migrar arrays posicionales a IDs de objetivo/serie, asegurar múltiples intentos e historial de entrenamiento no previsto, fijar transacciones y simplificar el gran componente App. Añadir regresiones automáticas para traslados, edición, versiones, borrado de ciclos, históricas y cargas.
 4. **Ghost y progresión completos.** Diferenciar último Ghost y mejor del ciclo, marcas históricas reales, RIR como desempate, carga asistida/corporal y comparación por equipamiento. Añadir objetivos por serie editables, más métodos de progresión y carga redondeada al incremento permitido.
