@@ -346,6 +346,7 @@ export default function App() {
   const [acceptedLoads, setAcceptedLoads] = useState(initial.acceptedLoads);
   const [notes, setNotes] = useState(initial.notes);
   const [notesOpen, showNotes] = useState(false);
+  const [equipmentOpen, showEquipment] = useState(false);
   const [selectedSeries, setSelectedSeries] = useState<number | null>(null);
   const [seriesField, setSeriesField] = useState<"reps" | "rir" | "kg">("reps");
   function selectSeries(
@@ -375,7 +376,9 @@ export default function App() {
               ? {
                   ...item,
                   name: current.name,
-                  weightIncrementGrams: current.weightIncrementGrams,
+                  weightIncrementGrams: item.equipmentId
+                    ? item.weightIncrementGrams
+                    : current.weightIncrementGrams,
                 }
               : item;
           }),
@@ -585,7 +588,73 @@ export default function App() {
       return { name: item.name, met, proposal };
     }) ?? [];
   const achieved = objectiveResults.filter((result) => result.met);
-  const pendingRecommendation = scheduled?.exercises[active]?.recommendation;
+  const selectedEquipment = scheduled?.exercises[active];
+  const equipmentCatalog = agenda.exercises.find(
+    (item) => item.id === selectedEquipment?.exerciseId,
+  );
+  const equipmentOptions = equipmentCatalog?.equipment ?? [];
+  const equipmentName = selectedEquipment?.equipmentId
+    ? (equipmentOptions.find(
+        (item) => item.id === selectedEquipment.equipmentId,
+      )?.name ?? selectedEquipment.equipmentName)
+    : (equipmentCatalog?.defaultEquipmentName ?? "Habitual");
+  const canChangeEquipment =
+    running && !sets.length && !!plannedDay && !!scheduled;
+  function changeEquipment(id?: string) {
+    if (
+      !canChangeEquipment ||
+      !scheduled ||
+      !plannedDay ||
+      id === selectedEquipment?.equipmentId
+    ) {
+      showEquipment(false);
+      return;
+    }
+    const option = equipmentOptions.find((item) => item.id === id);
+    if (id && !option) return;
+    const original =
+      plannedDay.workout?.exercises.find(
+        (item) =>
+          item.id === selectedEquipment?.id &&
+          item.exerciseId === selectedEquipment?.exerciseId,
+      ) ?? selectedEquipment;
+    if (!original) return;
+    const recalculated = prepareScheduledWorkout(
+      {
+        ...plannedDay,
+        workout: {
+          ...scheduled,
+          exercises: scheduled.exercises.map((item, index) =>
+            index === active ? original : item,
+          ),
+        },
+      },
+      dateKey(date),
+      agenda.dates,
+      {
+        index: active,
+        equipment: option,
+        defaultIncrementGrams: equipmentCatalog?.weightIncrementGrams,
+      },
+    );
+    const next = recalculated?.exercises[active];
+    if (!next) return;
+    setSnapshot({
+      ...scheduled,
+      exercises: scheduled.exercises.map((item, index) =>
+        index === active ? next : item,
+      ),
+    });
+    setActual((old) => old.map((row, index) => (index === active ? {} : row)));
+    setAcceptedLoads((old) =>
+      Object.fromEntries(
+        Object.entries(old).filter(([key]) => key !== selectedEquipment?.id),
+      ),
+    );
+    selectSeries(null);
+    showEquipment(false);
+  }
+  const pendingRecommendation = selectedEquipment?.recommendation;
 
   function decideRecommendation(accept: boolean) {
     if (
@@ -655,6 +724,7 @@ export default function App() {
   function choose(i: number) {
     selectSeries(null);
     showNotes(false);
+    showEquipment(false);
     select(i);
     showDetails(false);
   }
@@ -839,6 +909,14 @@ export default function App() {
       (!entry.kg || !entry.rir || !Number.isFinite(Number(entry.kg)))
     ) {
       selectSeries(sets.length);
+      return;
+    }
+    if (
+      scheduled &&
+      selectedEquipment?.equipmentId &&
+      (!entry.kg.trim() || !Number.isFinite(Number(entry.kg)))
+    ) {
+      selectSeries(sets.length, "kg");
       return;
     }
     if (scheduled) {
@@ -1882,6 +1960,71 @@ export default function App() {
               )}
               {workout && (
                 <>
+                  {(equipmentOptions.length > 0 ||
+                    selectedEquipment?.equipmentId ||
+                    equipmentCatalog?.defaultEquipmentName) && (
+                    <View style={{ marginTop: 12, gap: 6 }}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Cambiar equipamiento"
+                        accessibilityState={{
+                          expanded: equipmentOpen,
+                          disabled: !canChangeEquipment,
+                        }}
+                        disabled={!canChangeEquipment}
+                        onPress={() => showEquipment(!equipmentOpen)}
+                        style={[
+                          s.row,
+                          {
+                            alignSelf: "flex-start",
+                            backgroundColor: "#edf4f3",
+                            paddingHorizontal: 12,
+                            minHeight: 40,
+                            borderRadius: 16,
+                          },
+                        ]}
+                      >
+                        <Text style={{ color: mint, fontWeight: "600" }}>
+                          {equipmentName}
+                        </Text>
+                        {canChangeEquipment && (
+                          <ChevronDown size={16} color={mint} />
+                        )}
+                      </Pressable>
+                      {equipmentOpen && canChangeEquipment && (
+                        <View style={[s.card, { gap: 5 }]}>
+                          {[
+                            {
+                              id: undefined,
+                              name:
+                                equipmentCatalog?.defaultEquipmentName ||
+                                "Habitual",
+                            },
+                            ...equipmentOptions,
+                          ].map((item) => (
+                            <Pressable
+                              key={item.id ?? "default"}
+                              accessibilityRole="button"
+                              accessibilityState={{
+                                selected:
+                                  item.id === selectedEquipment?.equipmentId,
+                              }}
+                              onPress={() => changeEquipment(item.id)}
+                              style={[
+                                s.row,
+                                { minHeight: 44, paddingHorizontal: 8 },
+                              ]}
+                            >
+                              <Text style={s.bold}>{item.name}</Text>
+                              {item.id === selectedEquipment?.equipmentId && (
+                                <Check size={18} color={mint} />
+                              )}
+                            </Pressable>
+                          ))}
+                        </View>
+                      )}
+                    </View>
+                  )}
                   <View
                     onTouchStart={markMinimizeArea}
                     style={[

@@ -21,6 +21,8 @@ type Draft = {
   primary?: MuscleGroup;
   secondary: MuscleGroup[];
   increment?: string;
+  defaultEquipmentName?: string;
+  equipment?: { id: string; name: string; increment: string }[];
 };
 const normalize = (value: string) =>
   value
@@ -83,6 +85,32 @@ export default function ExerciseVault({
       showError("Ya tienes un ejercicio con ese nombre.");
       return;
     }
+    const equipment = (draft.equipment ?? []).map((item) => ({
+      id: item.id,
+      name: item.name.trim(),
+      weightIncrementGrams: item.increment.trim()
+        ? Math.round(Number(item.increment.replace(",", ".")) * 1000)
+        : undefined,
+    }));
+    const names = [
+      draft.defaultEquipmentName?.trim() || "Habitual",
+      ...equipment.map((item) => item.name),
+    ];
+    if (
+      names.some((name) => !name) ||
+      new Set(names.map(normalize)).size !== names.length ||
+      equipment.some(
+        (item) =>
+          item.weightIncrementGrams !== undefined &&
+          (!Number.isSafeInteger(item.weightIncrementGrams) ||
+            item.weightIncrementGrams <= 0),
+      )
+    ) {
+      showError(
+        "Introduce nombres distintos e incrementos de peso válidos para cada equipamiento.",
+      );
+      return;
+    }
     const exercise: Exercise = {
       id:
         draft.id ??
@@ -92,6 +120,8 @@ export default function ExerciseVault({
       primaryMuscle: draft.primary,
       secondaryMuscles: draft.secondary,
       weightIncrementGrams,
+      defaultEquipmentName: draft.defaultEquipmentName?.trim() || undefined,
+      equipment,
     };
     if (onSave(exercise, draft.id)) {
       edit(null);
@@ -180,6 +210,16 @@ export default function ExerciseVault({
                         id: item.id,
                         name: item.name,
                         primary: item.primaryMuscle,
+                        defaultEquipmentName: item.defaultEquipmentName,
+                        equipment: (item.equipment ?? []).map((option) => ({
+                          id: option.id,
+                          name: option.name,
+                          increment: option.weightIncrementGrams
+                            ? String(
+                                option.weightIncrementGrams / 1000,
+                              ).replace(".", ",")
+                            : "",
+                        })),
                         secondary: [...(item.secondaryMuscles ?? [])],
                         increment: item.weightIncrementGrams
                           ? String(item.weightIncrementGrams / 1000).replace(
@@ -247,6 +287,94 @@ export default function ExerciseVault({
             onChangeText={(increment) => edit({ ...draft, increment })}
             style={styles.input}
           />
+          <View style={styles.row}>
+            <Text style={styles.label}>Equipamiento</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Añadir equipamiento"
+              onPress={() =>
+                edit({
+                  ...draft,
+                  equipment: [
+                    ...(draft.equipment ?? []),
+                    {
+                      id:
+                        globalThis.crypto?.randomUUID?.() ??
+                        Date.now().toString(36) +
+                          Math.random().toString(36).slice(2),
+                      name: "",
+                      increment: "",
+                    },
+                  ],
+                })
+              }
+              style={styles.iconButton}
+            >
+              <Plus size={20} color={teal} />
+            </Pressable>
+          </View>
+          <TextInput
+            accessibilityLabel="Equipamiento habitual"
+            placeholder="Habitual"
+            placeholderTextColor="#626c7c"
+            value={draft.defaultEquipmentName ?? ""}
+            onChangeText={(defaultEquipmentName) =>
+              edit({ ...draft, defaultEquipmentName })
+            }
+            style={styles.input}
+          />
+          {(draft.equipment ?? []).map((item, index) => (
+            <View key={item.id} style={{ gap: 6, paddingTop: 6 }}>
+              <View style={styles.row}>
+                <TextInput
+                  accessibilityLabel={`Nombre de equipamiento ${index + 1}`}
+                  placeholder="Ej. Polea doble"
+                  placeholderTextColor="#626c7c"
+                  value={item.name}
+                  onChangeText={(name) =>
+                    edit({
+                      ...draft,
+                      equipment: draft.equipment?.map((option) =>
+                        option.id === item.id ? { ...option, name } : option,
+                      ),
+                    })
+                  }
+                  style={[styles.input, { flex: 1 }]}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Quitar equipamiento ${index + 1}`}
+                  onPress={() =>
+                    edit({
+                      ...draft,
+                      equipment: draft.equipment?.filter(
+                        (option) => option.id !== item.id,
+                      ),
+                    })
+                  }
+                  style={styles.iconButton}
+                >
+                  <Trash2 size={18} color="#a83745" />
+                </Pressable>
+              </View>
+              <TextInput
+                accessibilityLabel={`Incremento de equipamiento ${index + 1}`}
+                placeholder="Incremento (kg), opcional"
+                placeholderTextColor="#626c7c"
+                keyboardType="decimal-pad"
+                value={item.increment}
+                onChangeText={(increment) =>
+                  edit({
+                    ...draft,
+                    equipment: draft.equipment?.map((option) =>
+                      option.id === item.id ? { ...option, increment } : option,
+                    ),
+                  })
+                }
+                style={styles.input}
+              />
+            </View>
+          ))}
           <Text style={styles.label}>Músculo principal</Text>
           <View style={styles.chips}>
             {MUSCLE_GROUPS.map((muscle) => (

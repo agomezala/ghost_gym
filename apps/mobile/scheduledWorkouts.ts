@@ -10,6 +10,7 @@ import type {
   CycleProgression,
   RecordedSet,
   Exercise,
+  Equipment,
   MuscleGroup,
   Routine,
   SetTarget,
@@ -43,6 +44,8 @@ export type ScheduledExercise = {
   primaryMuscle?: MuscleGroup;
   weightIncrementGrams?: number;
   name: string;
+  equipmentId?: string;
+  equipmentName?: string;
   targets: SetTarget[];
   restSeconds: number | null;
   ghost?: LoggedPerformance[];
@@ -199,7 +202,11 @@ function withCurrentExerciseDetails(
         ? {
             ...item,
             name: exercise.name,
-            weightIncrementGrams: exercise.weightIncrementGrams,
+            weightIncrementGrams: item.equipmentId
+              ? (exercise.equipment?.find(
+                  (option) => option.id === item.equipmentId,
+                )?.weightIncrementGrams ?? item.weightIncrementGrams)
+              : exercise.weightIncrementGrams,
           }
         : item;
     }),
@@ -354,6 +361,7 @@ function sameSlot(a: ScheduledExercise, b: ScheduledExercise) {
     !!a.id &&
     a.id === b.id &&
     a.exerciseId === b.exerciseId &&
+    a.equipmentId === b.equipmentId &&
     a.targets.length === b.targets.length &&
     a.targets.every(
       (target, i) =>
@@ -367,6 +375,7 @@ function equivalent(a: ScheduledExercise, b: ScheduledExercise) {
     !!a.id &&
     a.id === b.id &&
     a.exerciseId === b.exerciseId &&
+    a.equipmentId === b.equipmentId &&
     a.targets.length === b.targets.length &&
     a.targets.every((target, i) => {
       const other = b.targets[i];
@@ -398,14 +407,19 @@ function prefillExerciseWeights(
   const sources = history.flatMap((entry) => {
     // Match the exact position first when the same exercise appears twice.
     const position = entry.workout.exercises.findIndex(
-      (other) => other.id === item.id && other.exerciseId === item.exerciseId,
+      (other) =>
+        other.id === item.id &&
+        other.exerciseId === item.exerciseId &&
+        other.equipmentId === item.equipmentId,
     );
     const index =
       position >= 0
         ? position
         : item.exerciseId
           ? entry.workout.exercises.findIndex(
-              (other) => other.exerciseId === item.exerciseId,
+              (other) =>
+                other.exerciseId === item.exerciseId &&
+                other.equipmentId === item.equipmentId,
             )
           : -1;
     if (index < 0 || !entry.record.log?.[index]?.length) return [];
@@ -481,11 +495,16 @@ export function prepareScheduledWorkout(
   day: CalendarDay | undefined,
   date: string,
   dates: ReadonlyMap<string, CalendarDay>,
+  equipmentChange?: {
+    index: number;
+    equipment: Equipment | undefined;
+    defaultIncrementGrams?: number;
+  },
 ): ScheduledWorkout | undefined {
   const workout = day?.workout;
   if (!day || !workout) return undefined;
   const saved = readWorkoutRecord(workout);
-  if (saved?.start && saved.snapshot)
+  if (!equipmentChange && saved?.start && saved.snapshot)
     return {
       ...saved.snapshot,
       exercises: saved.snapshot.exercises.map((item) => {
@@ -497,7 +516,9 @@ export function prepareScheduledWorkout(
           ? {
               ...item,
               name: current.name,
-              weightIncrementGrams: current.weightIncrementGrams,
+              weightIncrementGrams: item.equipmentId
+                ? item.weightIncrementGrams
+                : current.weightIncrementGrams,
             }
           : item;
       }),
@@ -521,7 +542,24 @@ export function prepareScheduledWorkout(
     });
   return {
     ...workout,
-    exercises: workout.exercises.map((item) => {
+    exercises: workout.exercises.map((original, index) => {
+      const changing = equipmentChange?.index === index;
+      const option = changing ? equipmentChange.equipment : undefined;
+      const item =
+        changing && (option || original.equipmentId)
+          ? {
+              ...original,
+              equipmentId: option?.id,
+              equipmentName: option?.name,
+              weightIncrementGrams:
+                option?.weightIncrementGrams ??
+                equipmentChange.defaultIncrementGrams,
+              targets: original.targets.map((target) => ({
+                ...target,
+                weightGrams: null,
+              })),
+            }
+          : original;
       const progression = effectiveProgression(day.cycle.progression, item);
       let ghost: LoggedPerformance[] | undefined;
       let previous:

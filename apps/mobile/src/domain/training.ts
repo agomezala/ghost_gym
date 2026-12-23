@@ -19,12 +19,20 @@ export const MUSCLE_GROUPS = [
 ] as const;
 export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
 
+export interface Equipment {
+  readonly id: EntityId;
+  readonly name: string;
+  readonly weightIncrementGrams?: number;
+}
+
 export interface Exercise {
   readonly id: EntityId;
   readonly name: string;
   readonly archived?: boolean;
   readonly weightIncrementGrams?: number;
   readonly primaryMuscle?: MuscleGroup;
+  readonly equipment?: readonly Equipment[];
+  readonly defaultEquipmentName?: string;
   readonly secondaryMuscles?: readonly MuscleGroup[];
 }
 

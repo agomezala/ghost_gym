@@ -105,9 +105,21 @@ export function summarizeProgress(
         )
           return;
         const bestGrams = Math.round(performance.weightGrams * (1 + reps / 30));
-        if (bestGrams > (lifts.get(exercise.exerciseId)?.bestGrams ?? 0))
-          lifts.set(exercise.exerciseId, {
-            name: catalogExercise?.name ?? exercise.name,
+        const liftKey = JSON.stringify([
+          exercise.exerciseId,
+          exercise.equipmentId ?? null,
+        ]);
+        const equipmentName = exercise.equipmentId
+          ? (catalogExercise?.equipment?.find(
+              (item) => item.id === exercise.equipmentId,
+            )?.name ?? exercise.equipmentName)
+          : (catalogExercise?.defaultEquipmentName ??
+            (catalogExercise?.equipment?.length ? "Habitual" : undefined));
+        if (bestGrams > (lifts.get(liftKey)?.bestGrams ?? 0))
+          lifts.set(liftKey, {
+            name:
+              (catalogExercise?.name ?? exercise.name) +
+              (equipmentName ? " · " + equipmentName : ""),
             bestGrams,
           });
       });

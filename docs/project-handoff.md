@@ -183,11 +183,11 @@ La recomendación acordada es doble progresión, evitando aumentar carga obligat
 
 ### Progreso
 
-Se decidió convertirlo en un área de analítica, evitando repetir la tabla de entrenamientos de Hoy. La versión actual compara lo que llevamos de año con el mismo periodo del año anterior o años completos al navegar hacia atrás.
+Se decidió convertirlo en un área de analítica, evitando repetir la tabla de entrenamientos de Hoy. La versión actual ofrece comparación mensual con dos meses seleccionables y comparación anual con el mismo periodo del año anterior o años completos al navegar hacia atrás.
 
 - Sesiones registradas, series de trabajo y adherencia al plan.
 - Adherencia: sesiones obligatorias completas respecto a las previstas hasta el final del periodo. Las opcionales quedan fuera del numerador y denominador.
-- Trabajo por músculo: series efectivas atribuidas al músculo principal, en barras comparativas por año. Los músculos secundarios aún no se suman como series indirectas. Esta información mide trabajo registrado, no crecimiento muscular.
+- Trabajo por músculo: series efectivas atribuidas al músculo principal, en barras comparativas por periodo. Los músculos secundarios aún no se suman como series indirectas. Esta información mide trabajo registrado, no crecimiento muscular.
 - Fuerza por ejercicio: mejor e1RM estimado del periodo, comparación con el anterior y porcentaje si hay referencias válidas.
 - Sin historial previo se muestran guiones, evitando inventar resultados.
 - Progreso muestra los objetivos superados de la sesión cerrada. La confirmación de una subida de peso se presenta al abrir el ejercicio en la siguiente sesión elegible.
@@ -195,6 +195,8 @@ Se decidió convertirlo en un área de analítica, evitando repetir la tabla de 
 ## 8. Ghost, PR y progresión
 
 ### Ghost
+
+El equipamiento se configura por ejercicio. La referencia habitual conserva el historial previo; cada alternativa tiene identidad propia, nombre e incremento opcional. Se selecciona antes de registrar series y se guarda en el snapshot de la sesión. Ghost, cargas y sugerencias usan el historial de la misma variante. La fuerza se compara por variante y las series por músculo se suman conjuntamente.
 
 El Ghost actual usa la última sesión finalizada comparable. La equivalencia exige misma posición lógica e identidad de ejercicio, mismo número y orden de objetivos, tipo de serie, rango de reps y RIR. No exige el mismo peso. El ejercicio debe tener todas sus series registradas en la sesión de referencia.
 
