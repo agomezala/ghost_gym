@@ -2234,11 +2234,16 @@ export default function App() {
                                 ]}
                               >
                                 <Text
-                                  style={[s.bold, editable && { color: mint }]}
+                                  style={[
+                                    s.bold,
+                                    editable
+                                      ? { color: mint }
+                                      : value === undefined
+                                        ? { color: muted }
+                                        : undefined,
+                                  ]}
                                 >
-                                  {value === undefined
-                                    ? "—"
-                                    : entry.kg.replace(".", ",") || "—"}
+                                  {entry.kg.replace(".", ",") || "—"}
                                 </Text>
                               </Pressable>
                             </View>

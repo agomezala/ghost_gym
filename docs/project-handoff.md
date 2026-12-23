@@ -172,6 +172,7 @@ La recomendación acordada es doble progresión, evitando aumentar carga obligat
 - La referencia de la sesión anterior se muestra inmediatamente debajo de cada serie, alineada con las columnas, en gris y con un pequeño icono de historial. Si no hay RIR o peso registrado se muestra un guion.
 - Las series guardadas se reconocen por el ✓. Solo se resalta la fila seleccionada o la actual.
 - Tocar Reps, RIR o Kg selecciona qué modificar mediante el mismo control inferior − / +. Reps cambia de uno en uno, RIR de 0 a 10, kg según el incremento personalizado. El contador de kg admite introducción manual y coma decimal.
+- Al abrir una sesión se precargan los pesos por serie de las ejecuciones anteriores del mismo ejercicio, conservando la identidad de la posición y el tipo de serie. En una nueva rutina o ciclo, si se indicó expresamente una carga base, se respeta. Los valores planificados aparecen también en las filas pendientes. Los ajustes de progresión tienen prioridad y una subida sugerida se aplica únicamente al confirmarla.
 - Guardar serie avanza el registro. Si se edita una serie guardada se puede pulsar Editar para salir o Borrar para quitarla. Borrar ocupa un tercio de la fila de botones, con fondo rojo y esquinas redondeadas.
 - Deslizar lateralmente cambia al ejercicio anterior o siguiente. Deslizar hacia abajo debe empezar por encima de la tabla para minimizar; hacerlo dentro de la tabla no debe cerrar la vista.
 - El menú ofrece pausa, finalización, deshacer la última serie del ejercicio y descarte. Minimizar y volver a Hoy mantiene el registro.

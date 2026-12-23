@@ -382,6 +382,101 @@ function equivalent(a: ScheduledExercise, b: ScheduledExercise) {
   );
 }
 
+type LoadHistoryEntry = {
+  workout: ScheduledWorkout;
+  record: WorkoutHistoryRecord;
+  cycleId: string;
+  week: number;
+};
+
+function prefillExerciseWeights(
+  item: ScheduledExercise,
+  day: CalendarDay,
+  progression: CycleProgression,
+  history: readonly LoadHistoryEntry[],
+): SetTarget[] {
+  const sources = history.flatMap((entry) => {
+    // Match the exact position first when the same exercise appears twice.
+    const position = entry.workout.exercises.findIndex(
+      (other) => other.id === item.id && other.exerciseId === item.exerciseId,
+    );
+    const index =
+      position >= 0
+        ? position
+        : item.exerciseId
+          ? entry.workout.exercises.findIndex(
+              (other) => other.exerciseId === item.exerciseId,
+            )
+          : -1;
+    if (index < 0 || !entry.record.log?.[index]?.length) return [];
+    const exercise = entry.workout.exercises[index];
+    return [
+      {
+        exercise,
+        records: recordsForExercise(
+          exercise,
+          entry.record.log[index],
+          entry.record.actual?.[index],
+          entry.record.finish,
+        ),
+        samePosition: position >= 0 && entry.cycleId === day.cycle.id,
+        samePhase:
+          progression.kind !== "undulating" || entry.week % 2 === day.week % 2,
+      },
+    ];
+  });
+  return item.targets.map((target, index) => {
+    function recordedWeight(source: (typeof sources)[number]) {
+      const byId = source.records.find(
+        (record) =>
+          record.targetId === target.id &&
+          record.kind === target.kind &&
+          record.weightGrams !== null,
+      );
+      if (byId) return byId.weightGrams;
+      const matchingTarget = source.exercise.targets[index];
+      const byPosition =
+        matchingTarget?.kind === target.kind
+          ? source.records.find(
+              (record) =>
+                record.targetId === matchingTarget.id &&
+                record.weightGrams !== null,
+            )
+          : undefined;
+      if (byPosition) return byPosition.weightGrams;
+      // An added series with no prescribed load can start at the last recorded
+      // weight of the same kind rather than pretending a different set is equivalent.
+      if (target.weightGrams === null)
+        return (
+          source.records.findLast(
+            (record) =>
+              record.kind === target.kind && record.weightGrams !== null,
+          )?.weightGrams ?? null
+        );
+      return null;
+    }
+    const preferred = sources.find(
+      (source) =>
+        source.samePosition &&
+        source.samePhase &&
+        recordedWeight(source) !== null,
+    );
+    if (
+      preferred &&
+      (progression.kind !== "undulating" || target.weightGrams === null)
+    )
+      return { ...target, weightGrams: recordedWeight(preferred) };
+    if (target.weightGrams !== null) return target;
+    const fallback =
+      sources.find(
+        (source) => source.samePhase && recordedWeight(source) !== null,
+      ) ?? sources.find((source) => recordedWeight(source) !== null);
+    return fallback
+      ? { ...target, weightGrams: recordedWeight(fallback) }
+      : target;
+  });
+}
+
 export function prepareScheduledWorkout(
   day: CalendarDay | undefined,
   date: string,
@@ -478,7 +573,7 @@ export function prepareScheduledWorkout(
         }
         if (ghost && (progression.kind === "manual" || previous)) break;
       }
-      let targets = item.targets;
+      let targets = prefillExerciseWeights(item, day, progression, prior);
       let recommendation: LoadRecommendation | undefined;
       if (previous) {
         const actualWeight = commonWorkingWeight(
@@ -517,7 +612,7 @@ export function prepareScheduledWorkout(
             };
         }
         if (progression.kind === "undulating" && actualWeight !== null) {
-          const planned = targets.find(
+          const planned = item.targets.find(
             (target) => target.kind === "working",
           )?.weightGrams;
           const heavyTransition =
