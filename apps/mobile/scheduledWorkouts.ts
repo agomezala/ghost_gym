@@ -90,7 +90,7 @@ export function readAgenda() {
         ?.color ?? workout.color;
     const retained = {
       ...day,
-      workout: { ...withCurrentIncrements(workout, library), color },
+      workout: { ...withCurrentExerciseDetails(workout, library), color },
     };
     dates.set(date, retained);
     workouts.set(workout.id, { date, day: retained });
@@ -129,7 +129,48 @@ export function retainRecordedWorkouts(
   return [...retained.values()];
 }
 
-function withCurrentIncrements(
+export function applyRoutineVersionToCycles(
+  library: Library,
+  routineId: string,
+  versionId: string,
+  fromDate: string,
+) {
+  const affected = (library.cycles ?? []).filter((cycle) =>
+    cycle.days.some((day) => day.routineId === routineId),
+  );
+  const retained = new Map(
+    (library.retainedWorkouts ?? []).map((entry) => [entry.date, entry]),
+  );
+  const overrides = new Map(
+    (library.workoutOverrides ?? []).map((entry) => [entry.date, entry]),
+  );
+  for (const [date, day] of buildSchedule({ ...library, cycles: affected })) {
+    if (day.workout?.routineId !== routineId) continue;
+    if (retained.has(date) || overrides.has(date)) continue;
+    if (readWorkoutRecord(day.workout)?.start)
+      retained.set(date, { date, day });
+    else if (date < fromDate) overrides.set(date, { date, day });
+  }
+  const cycles = (library.cycles ?? []).map((cycle) =>
+    affected.some((item) => item.id === cycle.id)
+      ? {
+          ...cycle,
+          days: cycle.days.map((day) =>
+            day.routineId === routineId
+              ? { ...day, routineVersionId: versionId }
+              : day,
+          ),
+        }
+      : cycle,
+  );
+  return {
+    cycles,
+    retainedWorkouts: [...retained.values()],
+    workoutOverrides: [...overrides.values()],
+  };
+}
+
+function withCurrentExerciseDetails(
   workout: ScheduledWorkout,
   library: Library,
 ): ScheduledWorkout {
@@ -140,7 +181,11 @@ function withCurrentIncrements(
         (entry) => entry.id === item.exerciseId,
       );
       return exercise
-        ? { ...item, weightIncrementGrams: exercise.weightIncrementGrams }
+        ? {
+            ...item,
+            name: exercise.name,
+            weightIncrementGrams: exercise.weightIncrementGrams,
+          }
         : item;
     }),
   };
@@ -216,7 +261,7 @@ function buildSchedule(
     const updated = entry.day.workout
       ? {
           ...entry.day,
-          workout: withCurrentIncrements(entry.day.workout, library),
+          workout: withCurrentExerciseDetails(entry.day.workout, library),
         }
       : entry.day;
     dates.set(entry.date, updated);
@@ -295,7 +340,11 @@ export function prepareScheduledWorkout(
             other.id === item.id && other.exerciseId === item.exerciseId,
         );
         return current
-          ? { ...item, weightIncrementGrams: current.weightIncrementGrams }
+          ? {
+              ...item,
+              name: current.name,
+              weightIncrementGrams: current.weightIncrementGrams,
+            }
           : item;
       }),
     };

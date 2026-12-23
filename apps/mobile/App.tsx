@@ -326,10 +326,15 @@ function restore(
   routine: DisplayRoutine,
   key?: string,
 ): ReturnType<typeof initialSession> {
+  const initial = initialSession(routine);
   try {
-    return { ...initialSession(routine), ...JSON.parse(read(key) || "null") };
+    const saved = JSON.parse(read(key) || "null");
+    // Unstarted sessions with a stored snapshot include transfers. Empty drafts can be
+    // recreated from the current routine version, including any exercises added to it.
+    if (key && saved && !saved.start && !saved.snapshot) return initial;
+    return { ...initial, ...saved };
   } catch {
-    return initialSession(routine);
+    return initial;
   }
 }
 export default function App() {
@@ -683,7 +688,8 @@ export default function App() {
     const next = prepareScheduledWorkout(nextDay, dateKey(d), nextAgenda.dates);
     if (
       next?.id !== scheduled?.id ||
-      nextAgenda.cycles.length > 0 !== plannedMode
+      nextAgenda.usesPlanning !== plannedMode ||
+      (nextAgenda !== agenda && !start)
     )
       loadSession(next, nextAgenda.usesPlanning);
     if (nextAgenda !== agenda) setAgenda(nextAgenda);

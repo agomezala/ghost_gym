@@ -1,5 +1,7 @@
 import { routineColor, routineColors } from "./routineColors";
 import {
+  applyRoutineVersionToCycles,
+  dateKey,
   retainRecordedWorkouts,
   type RetainedWorkout,
 } from "./scheduledWorkouts";
@@ -11,6 +13,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import {
   ChevronRight,
   Dumbbell,
+  Ellipsis,
   Pencil,
   Plus,
   Trash2,
@@ -32,6 +35,7 @@ type Library = {
   cycles: TrainingCycle[];
   importedPpl?: boolean;
   retainedWorkouts?: RetainedWorkout[];
+  workoutOverrides?: RetainedWorkout[];
   planningInitialized?: boolean;
 };
 type Fields = {
@@ -68,6 +72,7 @@ export default function Routines() {
     return { routines: [], exercises: [], cycles: [] };
   });
   const [mode, setMode] = useState<"list" | "editor">("list");
+  const [updatePending, setUpdatePending] = useState(true);
   const [routineId, setRoutineId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [color, setColor] = useState<string | undefined>();
@@ -88,6 +93,8 @@ export default function Routines() {
 
   function open(item?: Routine) {
     showRowOptions(null);
+    setEditing(null);
+    setUpdatePending(true);
     setRoutineId(item?.id ?? null);
     setName(item ? latest(item).name : "");
     setColor(item?.color);
@@ -211,8 +218,18 @@ export default function Routines() {
         },
       ],
     };
+    const schedule =
+      routine && updatePending
+        ? applyRoutineVersionToCycles(
+            library,
+            routine.id,
+            latest(updated).id,
+            dateKey(new Date()),
+          )
+        : {};
     const next: Library = {
       ...library,
+      ...schedule,
       exercises: catalog,
       routines: routine
         ? library.routines.map((item) =>
@@ -594,6 +611,7 @@ export default function Routines() {
           label="Cancelar ejercicio"
           onPress={() => {
             setForm(null);
+            setEditing(null);
             setError("");
           }}
         />
@@ -687,7 +705,7 @@ export default function Routines() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={exerciseName}
-              accessibilityHint="Mantén pulsado para ver las opciones"
+              accessibilityHint="Toca o mantén pulsado para ver las opciones"
               accessibilityState={{
                 expanded:
                   rowWithOptions === row.id || (editing === row.id && !!form),
@@ -702,14 +720,20 @@ export default function Routines() {
                 if (event.nativeEvent.actionName === "showOptions")
                   showRowOptions(row.id);
               }}
-              onLongPress={() =>
+              onPress={() =>
                 showRowOptions((current) =>
                   current === row.id ? null : row.id,
                 )
               }
+              onLongPress={() => showRowOptions(row.id)}
               style={[styles.card, { minHeight: 55 }]}
             >
-              <Text style={styles.heading}>{exerciseName}</Text>
+              <View style={styles.row}>
+                <Text style={[styles.heading, { flex: 1 }]}>
+                  {exerciseName}
+                </Text>
+                <Ellipsis size={20} color={teal} />
+              </View>
               <Text style={styles.secondary}>{summary(row)}</Text>
               {!!row.alternatives?.length && (
                 <Text style={styles.secondary}>
@@ -778,6 +802,45 @@ export default function Routines() {
           {error}
         </Text>
       )}
+      {!form &&
+        routine &&
+        library.cycles.some((cycle) =>
+          cycle.days.some((day) => day.routineId === routine.id),
+        ) && (
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityLabel="Actualizar próximas sesiones del ciclo"
+            accessibilityState={{ checked: updatePending }}
+            onPress={() => setUpdatePending((current) => !current)}
+            style={[styles.card, styles.row]}
+          >
+            <View style={styles.grow}>
+              <Text style={styles.heading}>
+                Actualizar próximas sesiones del ciclo
+              </Text>
+              <Text style={styles.secondary}>
+                Las sesiones iniciadas y las fechas anteriores mantienen sus
+                ejercicios y series.
+              </Text>
+            </View>
+            <View
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: 6,
+                borderWidth: 1,
+                borderColor: teal,
+                backgroundColor: updatePending ? teal : "transparent",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {updatePending && (
+                <Text style={{ color: "white", fontWeight: "700" }}>✓</Text>
+              )}
+            </View>
+          </Pressable>
+        )}
       {!form && (
         <Pressable
           accessibilityRole="button"
