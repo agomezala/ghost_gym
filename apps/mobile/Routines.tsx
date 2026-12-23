@@ -1,3 +1,5 @@
+import GymSettingsView from "./GymSettingsView";
+import type { GymSettings } from "./gymSettings";
 import { routineColor, routineColors } from "./routineColors";
 import {
   applyRoutineVersionToCycles,
@@ -60,9 +62,13 @@ const id = () =>
 const latest = (routine: Routine) =>
   routine.versions[routine.versions.length - 1];
 
-export default function Routines() {
+export default function Routines({
+  onGymChange,
+}: {
+  onGymChange: (settings: GymSettings) => void;
+}) {
   const [section, selectSection] = useState<
-    "Ejercicios" | "Rutinas" | "Ciclos"
+    "Ejercicios" | "Rutinas" | "Ciclos" | "Gimnasio"
   >("Ejercicios");
   const [library, setLibrary] = useState<Library>(() => {
     try {
@@ -283,7 +289,7 @@ export default function Routines() {
         },
       ]}
     >
-      {(["Ejercicios", "Rutinas", "Ciclos"] as const).map((tab) => (
+      {(["Ejercicios", "Rutinas", "Ciclos", "Gimnasio"] as const).map((tab) => (
         <Pressable
           key={tab}
           accessibilityRole="button"
@@ -301,13 +307,26 @@ export default function Routines() {
             backgroundColor: section === tab ? "white" : "transparent",
           }}
         >
-          <Text style={section === tab ? styles.controlText : styles.secondary}>
+          <Text
+            style={[
+              section === tab ? styles.controlText : styles.secondary,
+              { fontSize: 13 },
+            ]}
+            numberOfLines={1}
+          >
             {tab}
           </Text>
         </Pressable>
       ))}
     </View>
   );
+  if (section === "Gimnasio")
+    return (
+      <View>
+        {tabs}
+        <GymSettingsView onChange={onGymChange} />
+      </View>
+    );
   if (section === "Ciclos")
     return (
       <View>

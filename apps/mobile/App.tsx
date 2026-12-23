@@ -1,3 +1,5 @@
+import { readGymSettings } from "./gymSettings";
+import useWorkoutGuard, { type GuardSession } from "./useWorkoutGuard";
 import MoveExercises from "./MoveExercises";
 import WorkoutDayMark, {
   workoutStatusLabel,
@@ -16,6 +18,7 @@ import {
   recordsForExercise,
   prepareScheduledWorkout,
   readAgenda,
+  readWorkoutRecord,
   workoutStorageKey,
   type ScheduledWorkout,
   type LoggedPerformance,
@@ -315,6 +318,7 @@ function initialSession(routine: DisplayRoutine) {
     paused: 0,
     excluded: 0,
     finish: 0,
+    finishReason: null as "manual" | "gym-exit" | null,
     log: emptyLog(routine),
     actual: routine.map(
       () => ({}) as Record<number, { kg: string; rir: string }>,
@@ -346,6 +350,7 @@ export default function App() {
   const [today] = useState(() => shift(new Date(), 0));
   const [date, changeDate] = useState(today);
   const [agenda, setAgenda] = useState(readAgenda);
+  const [gymSettings, setGymSettings] = useState(readGymSettings);
   const plannedMode = agenda.usesPlanning;
   const plannedDay = agenda.dates.get(dateKey(date));
   const prepared = useMemo(
@@ -380,6 +385,7 @@ export default function App() {
     [paused, pause] = useState(initial.paused),
     [excluded, exclude] = useState(initial.excluded),
     [finish, finishAt] = useState(initial.finish);
+  const [finishReason, setFinishReason] = useState(initial.finishReason);
   const running = !!start && !finish;
   const scheduled =
     start && prepared && snapshot?.id === prepared.id
@@ -497,6 +503,7 @@ export default function App() {
           paused,
           excluded,
           finish,
+          finishReason,
           log,
           actual,
           notes,
@@ -529,6 +536,7 @@ export default function App() {
     end,
     snapshot,
     acceptedLoads,
+    finishReason,
   ]);
   const seconds = Math.max(
     0,
@@ -569,6 +577,7 @@ export default function App() {
   function reset() {
     begin(0);
     finishAt(0);
+    setFinishReason(null);
     pause(0);
     exclude(0);
     rest(0);
@@ -739,6 +748,7 @@ export default function App() {
     pause(next.paused);
     exclude(next.excluded);
     finishAt(next.finish);
+    setFinishReason(next.finishReason);
     update(next.log);
     setSnapshot(next.snapshot);
     setAcceptedLoads(next.acceptedLoads);
@@ -875,6 +885,87 @@ export default function App() {
         : timestamp() + exercise.restSeconds * 1000,
     );
   }
+  function getGuardSession(): GuardSession | undefined {
+    if (running)
+      return {
+        key: sessionKey ?? "gym-ghost:demo:v1",
+        start,
+        name: routineName,
+        date: dateKey(date),
+        hasSeries: logged > 0,
+      };
+    const activeSessions = agenda.workouts.flatMap((entry) => {
+      const workout = entry.day.workout;
+      if (!workout) return [];
+      const record = readWorkoutRecord(workout);
+      if (!record?.start || record.finish) return [];
+      return [
+        {
+          key: workoutStorageKey(workout),
+          start: record.start,
+          name: workout.name,
+          date: entry.date,
+          hasSeries: !!record.log?.some((row) => row.length > 0),
+        },
+      ];
+    });
+    return activeSessions.sort((a, b) => b.start - a.start)[0];
+  }
+  function finishFromGym(session: GuardSession) {
+    const time = timestamp();
+    if (
+      session.key === (sessionKey ?? "gym-ghost:demo:v1") &&
+      start === session.start &&
+      running
+    ) {
+      if (!logged) return false;
+      if (paused) exclude(excluded + time - paused);
+      pause(0);
+      finishAt(time);
+      setFinishReason("gym-exit");
+      rest(0);
+      open(null);
+      if (page === 1) go(0);
+      return true;
+    }
+    try {
+      const record = JSON.parse(read(session.key) || "null");
+      if (
+        !record ||
+        record.finish ||
+        record.start !== session.start ||
+        !record.log?.some((row: number[]) => row.length)
+      )
+        return false;
+      write(
+        JSON.stringify({
+          ...record,
+          finish: time,
+          finishReason: "gym-exit",
+          paused: 0,
+          end: 0,
+          excluded:
+            (record.excluded ?? 0) + (record.paused ? time - record.paused : 0),
+        }),
+        session.key,
+      );
+      setAgenda(readAgenda());
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  const guard = useWorkoutGuard(gymSettings, getGuardSession, finishFromGym);
+  function reviewGuardSession(session: GuardSession) {
+    if (
+      session.key !== (sessionKey ?? "gym-ghost:demo:v1") ||
+      start !== session.start
+    )
+      pick(new Date(session.date + "T12:00:00"), readAgenda());
+    guard.dismiss();
+    open(session.hasSeries ? "finish" : "discard");
+  }
+
   return (
     <SafeAreaProvider>
       <LinearGradient
@@ -883,6 +974,61 @@ export default function App() {
       >
         <SafeAreaView style={{ flex: 1 }}>
           <StatusBar style="dark" />
+          {guard.notice && (
+            <View
+              accessibilityLiveRegion="polite"
+              style={{
+                alignSelf: "center",
+                width: "94%",
+                maxWidth: 470,
+                backgroundColor: "#d4f3ec",
+                borderRadius: 16,
+                padding: 12,
+                marginTop: 8,
+                gap: 6,
+              }}
+            >
+              <Text style={[s.bold, { color: mint }]}>
+                {guard.notice.kind === "closed"
+                  ? "Sesión cerrada al salir del gimnasio"
+                  : guard.notice.kind === "exit"
+                    ? "¿Has salido del gimnasio?"
+                    : "Llevas 2 h con el entrenamiento abierto"}
+              </Text>
+              <Text style={s.small}>{guard.notice.session.name}</Text>
+              <View style={s.row}>
+                {guard.notice.kind !== "closed" && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => reviewGuardSession(guard.notice!.session)}
+                    style={{
+                      minHeight: 44,
+                      justifyContent: "center",
+                      paddingHorizontal: 6,
+                    }}
+                  >
+                    <Text style={[s.bold, { color: mint }]}>Finalizar</Text>
+                  </Pressable>
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={guard.dismiss}
+                  style={{
+                    minHeight: 44,
+                    justifyContent: "center",
+                    paddingHorizontal: 6,
+                  }}
+                >
+                  <Text style={s.small}>
+                    {guard.notice.kind === "closed"
+                      ? "Cerrar aviso"
+                      : "Seguir entrenando"}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
+
           {error && (
             <Text style={{ color: "#aa2432", textAlign: "center" }}>
               Sin almacenamiento local. Los cambios se perderán al recargar.
@@ -1093,6 +1239,7 @@ export default function App() {
                           if (paused) exclude(excluded + time - paused);
                           pause(0);
                           finishAt(time);
+                          setFinishReason("manual");
                           rest(0);
                           open(null);
                           go(2);
@@ -1572,6 +1719,11 @@ export default function App() {
                         )}
                       </View>
                     )}
+                    {!!finish && finishReason === "gym-exit" && !preview && (
+                      <Text style={[s.previous, { marginTop: 8 }]}>
+                        Finalizada al salir del gimnasio
+                      </Text>
+                    )}
                     {!plannedMode && !preview && !!finish && (
                       <Pressable
                         accessibilityRole="button"
@@ -1714,7 +1866,7 @@ export default function App() {
                   </View>
                 </>
               )}
-              {page === 3 && <Routines />}
+              {page === 3 && <Routines onGymChange={setGymSettings} />}
               {page === 2 && !!finish && !!achieved.length && (
                 <View style={s.card}>
                   <Text style={s.tag}>

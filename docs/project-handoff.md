@@ -177,6 +177,8 @@ La recomendación acordada es doble progresión, evitando aumentar carga obligat
 - El menú ofrece pausa, finalización, deshacer la última serie del ejercicio y descarte. Minimizar y volver a Hoy mantiene el registro.
 - Descanso: se calcula por marcas de tiempo, configurable en el modelo, con 150 segundos por defecto si no hay valor. Se puede omitir desde la vista del ejercicio.
 - Finalización: resumen y confirmación de guardar, admitiendo sesiones parciales. Si no hay series, se ofrece descarte. El cronómetro de entrenamiento excluye pausas.
+- **Plan → Gimnasio** permite guardar la ubicación actual y un radio de 100, 150 o 250 m. El cierre por salida puede desactivarse, preguntar o cerrar automáticamente. Solo se comprueba la ubicación mientras existe una sesión abierta y la web está en primer plano. Se exige una lectura fiable dentro del radio y confirmaciones de salida durante al menos dos minutos. Si no hay series se pregunta en vez de descartar automáticamente.
+- El recordatorio local, activado por defecto, avisa a las dos horas desde el inicio de una sesión que sigue abierta. Si la página ha estado suspendida, aparece al volver. Se puede finalizar o posponer 30 minutos. Safari no proporciona a esta implementación notificaciones programadas ni geolocalización fiable en segundo plano. La modalidad nativa o web push con servidor sigue pendiente.
 
 ### Progreso
 
@@ -229,6 +231,8 @@ Los campos persistidos reales son documentos JSON. El modelo TypeScript completo
 | `gym-ghost:planned:v1:<cycleId>:<AAAA-MM-DD>` | Registro de una ocurrencia: inicio, pausa, tiempo excluido, fin, reps en `log`, kg/RIR en `actual`, notas, ejercicio activo, borradores, temporizador, resultado completo/parcial, plan y Ghost en `snapshot`, cargas aceptadas. |
 | `gym-ghost:demo:v1` | Sesión del prototipo anterior, separada del plan real. |
 | `gym-ghost:move-journal:v1` | Diario temporal de escrituras pendientes de un traslado; se puede completar al reconstruir la agenda. |
+| `gym-ghost:gym:v1` | Nombre, coordenadas y radio del gimnasio, modalidad de cierre y preferencia del recordatorio. Solo en el dispositivo. |
+| `gym-ghost:workout-guard:v1` | Estado mínimo del aviso por sesión, detección fiable de entrada y tiempo de posposición. No almacena rutas de ubicación. |
 
 Reglas para futuros cambios:
 
