@@ -23,6 +23,7 @@ export interface Exercise {
   readonly id: EntityId;
   readonly name: string;
   readonly archived?: boolean;
+  readonly weightIncrementGrams?: number;
   readonly primaryMuscle?: MuscleGroup;
   readonly secondaryMuscles?: readonly MuscleGroup[];
 }

@@ -20,6 +20,7 @@ type Draft = {
   name: string;
   primary?: MuscleGroup;
   secondary: MuscleGroup[];
+  increment?: string;
 };
 const normalize = (value: string) =>
   value
@@ -62,6 +63,17 @@ export default function ExerciseVault({
       showError("Introduce un nombre y elige el músculo principal.");
       return;
     }
+    const increment = draft.increment?.trim();
+    const weightIncrementGrams = increment
+      ? Math.round(Number(increment.replace(",", ".")) * 1000)
+      : undefined;
+    if (
+      weightIncrementGrams !== undefined &&
+      (!Number.isSafeInteger(weightIncrementGrams) || weightIncrementGrams <= 0)
+    ) {
+      showError("Introduce un incremento de peso mayor que cero.");
+      return;
+    }
     if (
       exercises.some(
         (item) =>
@@ -79,6 +91,7 @@ export default function ExerciseVault({
       name,
       primaryMuscle: draft.primary,
       secondaryMuscles: draft.secondary,
+      weightIncrementGrams,
     };
     if (onSave(exercise, draft.id)) {
       edit(null);
@@ -168,6 +181,12 @@ export default function ExerciseVault({
                         name: item.name,
                         primary: item.primaryMuscle,
                         secondary: [...(item.secondaryMuscles ?? [])],
+                        increment: item.weightIncrementGrams
+                          ? String(item.weightIncrementGrams / 1000).replace(
+                              ".",
+                              ",",
+                            )
+                          : "",
                       });
                       showError("");
                     }}
@@ -206,6 +225,26 @@ export default function ExerciseVault({
             placeholderTextColor="#626c7c"
             value={draft.name}
             onChangeText={(name) => edit({ ...draft, name })}
+            style={styles.input}
+          />
+          <Text style={styles.label}>Incremento de peso (kg)</Text>
+          <View style={styles.chips}>
+            {["0,5", "1", "2,5", "5", "10"].map((value) => (
+              <Chip
+                key={value}
+                label={value + " kg"}
+                selected={draft.increment === value}
+                onPress={() => edit({ ...draft, increment: value })}
+              />
+            ))}
+          </View>
+          <TextInput
+            accessibilityLabel="Incremento de peso"
+            placeholder="Por defecto del ciclo"
+            placeholderTextColor="#626c7c"
+            keyboardType="decimal-pad"
+            value={draft.increment ?? ""}
+            onChangeText={(increment) => edit({ ...draft, increment })}
             style={styles.input}
           />
           <Text style={styles.label}>Músculo principal</Text>

@@ -1,3 +1,4 @@
+import MoveExercises from "./MoveExercises";
 import WorkoutDayMark, {
   workoutStatusLabel,
   type WorkoutDayInfo,
@@ -90,6 +91,7 @@ function displayRoutine(workout?: ScheduledWorkout) {
       ghostDetails: undefined,
       seriesCount: item.ghost.length,
       restSeconds: 150,
+      weightIncrementGrams: undefined,
     }));
   return workout.exercises.map((item) => {
     const goal = item.targets[0];
@@ -103,6 +105,7 @@ function displayRoutine(workout?: ScheduledWorkout) {
       targets: item.targets,
       seriesCount: item.targets.length,
       restSeconds: item.restSeconds ?? 150,
+      weightIncrementGrams: item.weightIncrementGrams,
     };
   });
 }
@@ -300,7 +303,7 @@ const groups: Record<string, MetricItem[]> = {
   ],
 };
 const timestamp = Date.now;
-type Sheet = "start" | "menu" | "finish" | "discard" | "reset" | null;
+type Sheet = "move" | "start" | "menu" | "finish" | "discard" | "reset" | null;
 function initialSession(routine: DisplayRoutine) {
   return {
     start: 0,
@@ -401,7 +404,7 @@ export default function App() {
     const value = raw.replace(",", ".");
     if (
       field === "kg"
-        ? !/^\d*(\.\d{0,2})?$/.test(value)
+        ? !/^\d*(\.\d{0,3})?$/.test(value)
         : !/^([0-9]|10)?$/.test(value)
     )
       return;
@@ -423,6 +426,12 @@ export default function App() {
         ? sets[selectedSeries]
         : n
       : selectorEntry[seriesField].replace(".", ",") || "—";
+  const cycleIncrement =
+    plannedDay?.cycle.progression?.kind === "double"
+      ? plannedDay.cycle.progression.incrementGrams
+      : undefined;
+  const weightIncrement =
+    (exercise.weightIncrementGrams ?? cycleIncrement ?? 2500) / 1000;
   function adjustSeriesValue(delta: number) {
     if (seriesField === "reps") {
       const value = Math.max(
@@ -438,7 +447,8 @@ export default function App() {
     const value =
       seriesField === "rir"
         ? Math.min(10, Math.max(0, current + delta))
-        : Math.round(Math.max(0, current + delta * 0.5) * 100) / 100;
+        : Math.round(Math.max(0, current + delta * weightIncrement) * 1000) /
+          1000;
     changeActual(selectorIndex, seriesField, String(value));
   }
   const complete = log.every(
@@ -560,7 +570,13 @@ export default function App() {
             };
           });
           const suggestion = suggestDoubleProgression(
-            plannedDay.cycle.progression!,
+            plannedDay.cycle.progression?.kind === "double" &&
+              item.weightIncrementGrams
+              ? {
+                  ...plannedDay.cycle.progression,
+                  incrementGrams: item.weightIncrementGrams,
+                }
+              : plannedDay.cycle.progression!,
             item.targets,
             records,
           );
@@ -833,17 +849,40 @@ export default function App() {
                   <Text
                     style={[s.bold, { textAlign: "center", marginBottom: 14 }]}
                   >
-                    {sheet === "start"
-                      ? "¿Iniciar entrenamiento?"
-                      : sheet === "menu"
-                        ? routineName + " · " + clock
-                        : sheet === "finish"
-                          ? "Finalizar entrenamiento"
-                          : sheet === "reset"
-                            ? "¿Repetir el entrenamiento?"
-                            : "¿Descartar entrenamiento?"}
+                    {sheet === "move"
+                      ? "Mover ejercicios"
+                      : sheet === "start"
+                        ? "¿Iniciar entrenamiento?"
+                        : sheet === "menu"
+                          ? routineName + " · " + clock
+                          : sheet === "finish"
+                            ? "Finalizar entrenamiento"
+                            : sheet === "reset"
+                              ? "¿Repetir el entrenamiento?"
+                              : "¿Descartar entrenamiento?"}
                   </Text>
-                  {sheet === "start" ? (
+                  {sheet === "move" ? (
+                    <MoveExercises
+                      date={date}
+                      today={today}
+                      dates={agenda.dates}
+                      onMoved={(destination) => {
+                        const nextAgenda = readAgenda();
+                        loadSession(
+                          prepareScheduledWorkout(
+                            nextAgenda.dates.get(dateKey(destination)),
+                            dateKey(destination),
+                            nextAgenda.dates,
+                          ),
+                          true,
+                        );
+                        setAgenda(nextAgenda);
+                        changeDate(destination);
+                        open(null);
+                        go(0);
+                      }}
+                    />
+                  ) : sheet === "start" ? (
                     <>
                       <Text
                         style={[
@@ -1387,6 +1426,27 @@ export default function App() {
                                 ? "Día libre de entrenamiento"
                                 : "No hay entrenamiento programado"}
                     </Text>
+                    {plannedMode && (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => open("move")}
+                        style={{
+                          alignSelf: "flex-start",
+                          minHeight: 44,
+                          justifyContent: "center",
+                        }}
+                      >
+                        <Text
+                          style={{
+                            color: mint,
+                            fontWeight: "600",
+                            fontSize: 15,
+                          }}
+                        >
+                          Mover ejercicios
+                        </Text>
+                      </Pressable>
+                    )}
                     {!preview && started && (
                       <View style={{ marginTop: 20 }}>
                         <Text style={s.bold}>
@@ -1985,10 +2045,41 @@ export default function App() {
                     </Glass>
                   </Pressable>
                   <View style={{ alignItems: "center" }}>
-                    <Text style={[s.title, { fontSize: 44, marginTop: 0 }]}>
-                      {selectorDisplay}
+                    {seriesField === "kg" ? (
+                      <TextInput
+                        accessibilityLabel="Escribir peso en kg"
+                        keyboardType="decimal-pad"
+                        selectTextOnFocus
+                        value={selectorEntry.kg.replace(".", ",")}
+                        placeholder="—"
+                        placeholderTextColor={muted}
+                        onChangeText={(value) =>
+                          changeActual(selectorIndex, "kg", value)
+                        }
+                        style={[
+                          s.title,
+                          {
+                            fontSize: 40,
+                            marginTop: 0,
+                            minWidth: 100,
+                            maxWidth: 160,
+                            textAlign: "center",
+                            padding: 0,
+                            borderBottomWidth: StyleSheet.hairlineWidth,
+                            borderColor: "#4c9f92",
+                          },
+                        ]}
+                      />
+                    ) : (
+                      <Text style={[s.title, { fontSize: 44, marginTop: 0 }]}>
+                        {selectorDisplay}
+                      </Text>
+                    )}
+                    <Text style={s.small}>
+                      {seriesField === "kg"
+                        ? "Kg · ±" + String(weightIncrement).replace(".", ",")
+                        : selectorLabel}
                     </Text>
-                    <Text style={s.small}>{selectorLabel}</Text>
                   </View>
                   <Pressable
                     accessibilityLabel={

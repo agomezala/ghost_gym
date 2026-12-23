@@ -26,9 +26,11 @@ export function Calendar({
   onChange,
   dayInfo,
   field = false,
+  label,
 }: {
   title: string;
   field?: boolean;
+  label?: string;
   date: Date;
   today: Date;
   onChange: (d: Date) => void;
@@ -54,7 +56,7 @@ export function Calendar({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={
-          field ? "Elegir fecha de inicio" : "Abrir calendario"
+          label ?? (field ? "Elegir fecha de inicio" : "Abrir calendario")
         }
         accessibilityValue={field ? { text: title } : undefined}
         onPress={reveal}

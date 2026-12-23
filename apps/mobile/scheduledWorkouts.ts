@@ -1,4 +1,4 @@
-import { read } from "./sessionStore";
+import { read, write } from "./sessionStore";
 import { targetForWeek, workoutsForWeek } from "./src/domain/planning";
 import type {
   Exercise,
@@ -16,6 +16,7 @@ type Library = {
   cycles?: TrainingCycle[];
   planningInitialized?: boolean;
   retainedWorkouts?: RetainedWorkout[];
+  workoutOverrides?: RetainedWorkout[];
 };
 export type LoggedPerformance = {
   reps: number;
@@ -26,6 +27,7 @@ export type ScheduledExercise = {
   id?: string;
   exerciseId?: string;
   primaryMuscle?: MuscleGroup;
+  weightIncrementGrams?: number;
   name: string;
   targets: SetTarget[];
   restSeconds: number | null;
@@ -47,6 +49,10 @@ export type WorkoutHistoryRecord = {
   actual?: Record<number, { kg: string; rir: string }>[];
   snapshot?: ScheduledWorkout | null;
   acceptedLoads?: Record<string, number>;
+  notes?: string[];
+  drafts?: number[];
+  active?: number;
+  end?: number;
 };
 export type CalendarDay = {
   cycle: TrainingCycle;
@@ -61,6 +67,7 @@ export function dateKey(date: Date) {
 }
 
 export function readAgenda() {
+  recoverWorkoutMove();
   let library: Library;
   try {
     library = JSON.parse(read("gym-ghost:routines:v1") || "{}");
@@ -72,11 +79,19 @@ export function readAgenda() {
   for (const entry of library.retainedWorkouts ?? []) {
     const { date, day } = entry;
     const workout = day.workout;
-    if (!workout) continue;
+    if (!workout) {
+      const previous = dates.get(date)?.workout;
+      if (previous) workouts.delete(previous.id);
+      dates.set(date, day);
+      continue;
+    }
     const color =
       library.routines?.find((routine) => routine.id === workout.routineId)
         ?.color ?? workout.color;
-    const retained = { ...day, workout: { ...workout, color } };
+    const retained = {
+      ...day,
+      workout: { ...withCurrentIncrements(workout, library), color },
+    };
     dates.set(date, retained);
     workouts.set(workout.id, { date, day: retained });
   }
@@ -112,6 +127,23 @@ export function retainRecordedWorkouts(
       retained.set(day.workout.id, { date, day });
   }
   return [...retained.values()];
+}
+
+function withCurrentIncrements(
+  workout: ScheduledWorkout,
+  library: Library,
+): ScheduledWorkout {
+  return {
+    ...workout,
+    exercises: workout.exercises.map((item) => {
+      const exercise = library.exercises?.find(
+        (entry) => entry.id === item.exerciseId,
+      );
+      return exercise
+        ? { ...item, weightIncrementGrams: exercise.weightIncrementGrams }
+        : item;
+    }),
+  };
 }
 
 function buildSchedule(
@@ -155,6 +187,9 @@ function buildSchedule(
             name: version.name,
             exercises: version.exercises.map((row) => ({
               id: row.id,
+              weightIncrementGrams: library.exercises?.find(
+                (item) => item.id === row.exerciseId,
+              )?.weightIncrementGrams,
               exerciseId: row.exerciseId,
               primaryMuscle: library.exercises?.find(
                 (item) => item.id === row.exerciseId,
@@ -173,6 +208,20 @@ function buildSchedule(
         workouts?.set(workout.id, { date: workout.localDate, day });
       }
     }
+  }
+  for (const entry of library.workoutOverrides ?? []) {
+    if (!cycles.some((cycle) => cycle.id === entry.day.cycle.id)) continue;
+    const previous = dates.get(entry.date)?.workout;
+    if (previous && !entry.day.workout) workouts?.delete(previous.id);
+    const updated = entry.day.workout
+      ? {
+          ...entry.day,
+          workout: withCurrentIncrements(entry.day.workout, library),
+        }
+      : entry.day;
+    dates.set(entry.date, updated);
+    if (updated.workout)
+      workouts?.set(updated.workout.id, { date: entry.date, day: updated });
   }
   return dates;
 }
@@ -237,7 +286,19 @@ export function prepareScheduledWorkout(
   const workout = day?.workout;
   if (!day || !workout) return undefined;
   const saved = readWorkoutRecord(workout);
-  if (saved?.start && saved.snapshot) return saved.snapshot;
+  if (saved?.start && saved.snapshot)
+    return {
+      ...saved.snapshot,
+      exercises: saved.snapshot.exercises.map((item) => {
+        const current = workout.exercises.find(
+          (other) =>
+            other.id === item.id && other.exerciseId === item.exerciseId,
+        );
+        return current
+          ? { ...item, weightIncrementGrams: current.weightIncrementGrams }
+          : item;
+      }),
+    };
   const prior = [...dates.entries()]
     .filter(([key, entry]) => key < date && entry.workout)
     .sort(([a], [b]) => b.localeCompare(a))
@@ -295,4 +356,140 @@ export function prepareScheduledWorkout(
       return { ...item, targets, ghost };
     }),
   };
+}
+
+const moveJournalKey = "gym-ghost:move-journal:v1";
+type MoveJournal = { writes: { key: string; value: string }[] };
+
+function recoverWorkoutMove() {
+  const raw = read(moveJournalKey);
+  if (!raw) return;
+  const journal = JSON.parse(raw) as MoveJournal | null;
+  if (!journal) return;
+  for (const entry of journal.writes) write(entry.value, entry.key);
+  write("null", moveJournalKey);
+}
+
+export function moveWorkoutExercise(
+  sourceDate: string,
+  destinationDate: string,
+  index: number,
+) {
+  recoverWorkoutMove();
+  if (sourceDate === destinationDate)
+    throw Error("Elige dos fechas distintas.");
+  const agenda = readAgenda();
+  const sourceDay = agenda.dates.get(sourceDate);
+  const targetDay = agenda.dates.get(destinationDate);
+  const origin = prepareScheduledWorkout(sourceDay, sourceDate, agenda.dates);
+  if (!sourceDay || !origin || !targetDay)
+    throw Error("Elige fechas de un ciclo guardado.");
+  const sourceRecord = readWorkoutRecord(origin);
+  const exercise = origin.exercises[index];
+  if (!exercise || sourceRecord?.log?.[index]?.length)
+    throw Error("Solo se pueden mover ejercicios sin series registradas.");
+  const destination = prepareScheduledWorkout(
+    targetDay,
+    destinationDate,
+    agenda.dates,
+  ) ?? {
+    id: targetDay.cycle.id + ":" + destinationDate,
+    name: "Entrenamiento extra",
+    optional: true,
+    exercises: [],
+  };
+  const targetRecord = readWorkoutRecord(destination);
+  if (targetRecord?.finish)
+    throw Error("La sesión de destino ya está finalizada. Elige otra fecha.");
+  if (destination.exercises.some((item) => item.id === exercise.id))
+    throw Error("La rutina de destino ya incluye este ejercicio.");
+  const fromExercises = origin.exercises.filter((_, i) => i !== index);
+  const fromWorkout = { ...origin, exercises: fromExercises };
+  const toWorkout = {
+    ...destination,
+    exercises: [...destination.exercises, exercise],
+  };
+  function moveRecord(
+    record: WorkoutHistoryRecord | null,
+    original: ScheduledWorkout,
+    workout: ScheduledWorkout,
+    remove?: number,
+    append?: {
+      actual?: Record<number, { kg: string; rir: string }>;
+      note?: string;
+      draft?: number;
+    },
+  ) {
+    const log = original.exercises.map((_, i) => record?.log?.[i] ?? []);
+    const actual = original.exercises.map((_, i) => record?.actual?.[i] ?? {});
+    const notes = original.exercises.map((_, i) => record?.notes?.[i] ?? "");
+    const drafts = original.exercises.map(
+      (item, i) => record?.drafts?.[i] ?? item.targets[0]?.minReps ?? 1,
+    );
+    let active = record?.active ?? 0;
+    if (remove !== undefined) {
+      log.splice(remove, 1);
+      actual.splice(remove, 1);
+      notes.splice(remove, 1);
+      drafts.splice(remove, 1);
+      if (active > remove) active--;
+    }
+    if (append) {
+      log.push([]);
+      actual.push(append.actual ?? {});
+      notes.push(append.note ?? "");
+      drafts.push(append.draft ?? exercise.targets[0]?.minReps ?? 1);
+    }
+    return {
+      ...record,
+      log,
+      actual,
+      notes,
+      drafts,
+      active: Math.max(0, Math.min(active, workout.exercises.length - 1)),
+      snapshot: workout,
+    };
+  }
+  const fromRecord = moveRecord(sourceRecord, origin, fromWorkout, index);
+  const toRecord = moveRecord(targetRecord, destination, toWorkout, undefined, {
+    actual: sourceRecord?.actual?.[index],
+    note: sourceRecord?.notes?.[index],
+    draft: sourceRecord?.drafts?.[index],
+  });
+  const library: Library = JSON.parse(read("gym-ghost:routines:v1") || "{}");
+  const overrides = new Map(
+    (library.workoutOverrides ?? []).map((entry) => [entry.date, entry]),
+  );
+  const retained = new Map(
+    (library.retainedWorkouts ?? []).map((entry) => [entry.date, entry]),
+  );
+  const fromEntry = {
+    date: sourceDate,
+    day: {
+      ...sourceDay,
+      workout: fromExercises.length ? fromWorkout : undefined,
+    },
+  };
+  const toEntry = {
+    date: destinationDate,
+    day: { ...targetDay, workout: toWorkout },
+  };
+  for (const entry of [fromEntry, toEntry]) {
+    if (retained.has(entry.date)) retained.set(entry.date, entry);
+    else overrides.set(entry.date, entry);
+  }
+  const updatedLibrary = {
+    ...library,
+    workoutOverrides: [...overrides.values()],
+    retainedWorkouts: [...retained.values()],
+  };
+  const journal: MoveJournal = {
+    writes: [
+      { key: "gym-ghost:routines:v1", value: JSON.stringify(updatedLibrary) },
+      { key: workoutStorageKey(origin), value: JSON.stringify(fromRecord) },
+      { key: workoutStorageKey(destination), value: JSON.stringify(toRecord) },
+    ],
+  };
+  write(JSON.stringify(journal), moveJournalKey);
+  recoverWorkoutMove();
 }
