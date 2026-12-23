@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { ChevronLeft, ChevronRight } from "lucide-react-native";
+import { ChevronLeft, ChevronRight, ChevronDown } from "lucide-react-native";
 import type { Exercise } from "./src/domain/training";
 import type {
   RetainedWorkout,
@@ -8,6 +8,7 @@ import type {
 } from "./scheduledWorkouts";
 import {
   progressPeriod,
+  monthlyProgressPeriod,
   readProgressHistory,
   summarizeProgress,
 } from "./progressMetrics";
@@ -30,6 +31,17 @@ export default function ProgressOverview({
 }) {
   const currentYear = today.getFullYear();
   const [offset, setOffset] = useState(0);
+  const [mode, setMode] = useState<"month" | "year">("month");
+  const [month, setMonth] = useState(
+    () => new Date(currentYear, today.getMonth(), 1, 12),
+  );
+  const [comparison, setComparison] = useState(
+    () => new Date(currentYear, today.getMonth() - 1, 1, 12),
+  );
+  const [editingMonth, setEditingMonth] = useState<
+    "current" | "previous" | null
+  >(null);
+  const [pickerYear, setPickerYear] = useState(currentYear);
   const [showExercises, show] = useState(false);
   const [selectedLift, selectLift] = useState<string | null>(null);
   const year = currentYear - offset;
@@ -48,8 +60,23 @@ export default function ProgressOverview({
     (min, item) => Math.min(min, Number(item.entry.date.slice(0, 4))),
     currentYear - 1,
   );
-  const current = progressPeriod(year, today, offset === 0);
-  const previous = progressPeriod(year - 1, today, offset === 0);
+  const monthly = mode === "month";
+  const current = monthly
+    ? monthlyProgressPeriod(month, today)
+    : progressPeriod(year, today, offset === 0);
+  const previous = monthly
+    ? monthlyProgressPeriod(comparison, today)
+    : progressPeriod(year - 1, today, offset === 0);
+  const monthLabel = (value: Date) =>
+    value
+      .toLocaleDateString("es-ES", { month: "short", year: "numeric" })
+      .replace(" de ", " ");
+  const currentLabel = monthly ? monthLabel(month) : String(year);
+  const previousLabel = monthly ? monthLabel(comparison) : String(year - 1);
+  function openMonth(which: "current" | "previous") {
+    setPickerYear((which === "current" ? month : comparison).getFullYear());
+    setEditingMonth(editingMonth === which ? null : which);
+  }
   const now = summarizeProgress(history, catalog, current);
   const before = summarizeProgress(history, catalog, previous);
   const groupNames = [
@@ -76,44 +103,186 @@ export default function ProgressOverview({
     denominator ? Math.round((numerator * 100) / denominator) + " %" : "—";
   return (
     <View style={s.stack}>
+      <View style={s.segment}>
+        {(["month", "year"] as const).map((item) => (
+          <Pressable
+            key={item}
+            accessibilityRole="button"
+            accessibilityState={{ selected: mode === item }}
+            onPress={() => {
+              setMode(item);
+              setEditingMonth(null);
+            }}
+            style={[s.segmentItem, mode === item && s.segmentActive]}
+          >
+            <Text style={[s.segmentText, mode === item && { color: teal }]}>
+              {item === "month" ? "Mensual" : "Anual"}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
       <View style={s.card}>
-        <View style={s.row}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Año anterior"
-            disabled={year <= earliest}
-            onPress={() => setOffset(offset + 1)}
-            style={s.icon}
-          >
-            <ChevronLeft color={year <= earliest ? "#969faa" : teal} />
-          </Pressable>
-          <Text style={s.heading}>
-            {year} vs. {year - 1}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Año siguiente"
-            disabled={!offset}
-            onPress={() => setOffset(offset - 1)}
-            style={s.icon}
-          >
-            <ChevronRight color={!offset ? "#969faa" : teal} />
-          </Pressable>
-        </View>
-        <Text style={[s.small, { textAlign: "center" }]}>
-          {offset === 0
-            ? "Del 1 de enero al " +
-              current.cutoff.toLocaleDateString("es-ES", {
-                day: "numeric",
-                month: "long",
-              }) +
-              " de cada año"
-            : "Años completos"}
-        </Text>
+        {monthly ? (
+          <>
+            <View style={s.row}>
+              {(["current", "previous"] as const).map((which) => (
+                <Pressable
+                  key={which}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    which === "current"
+                      ? "Elegir mes principal"
+                      : "Elegir mes de comparación"
+                  }
+                  accessibilityState={{ expanded: editingMonth === which }}
+                  style={[
+                    s.monthButton,
+                    editingMonth === which && { borderColor: teal },
+                  ]}
+                  onPress={() => openMonth(which)}
+                >
+                  <Text
+                    style={[
+                      s.small,
+                      { color: which === "current" ? teal : "#70519e" },
+                    ]}
+                  >
+                    {which === "current" ? "Mes principal" : "Comparar con"}
+                  </Text>
+                  <View style={s.row}>
+                    <Text style={s.monthName}>
+                      {which === "current" ? currentLabel : previousLabel}
+                    </Text>
+                    <ChevronDown size={16} color={muted} />
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+            {editingMonth && (
+              <View style={s.monthGrid}>
+                <View style={s.row}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Año anterior del selector"
+                    onPress={() => setPickerYear(pickerYear - 1)}
+                    style={s.icon}
+                  >
+                    <ChevronLeft color={teal} />
+                  </Pressable>
+                  <Text style={s.heading}>{pickerYear}</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Año siguiente del selector"
+                    disabled={pickerYear >= currentYear}
+                    onPress={() => setPickerYear(pickerYear + 1)}
+                    style={s.icon}
+                  >
+                    <ChevronRight
+                      color={pickerYear >= currentYear ? "#969faa" : teal}
+                    />
+                  </Pressable>
+                </View>
+                <View style={s.monthCells}>
+                  {Array.from({ length: 12 }, (_, index) => {
+                    const candidate = new Date(pickerYear, index, 1, 12);
+                    const chosen =
+                      editingMonth === "current" ? month : comparison;
+                    const selected =
+                      chosen.getFullYear() === pickerYear &&
+                      chosen.getMonth() === index;
+                    const disabled =
+                      pickerYear === currentYear && index > today.getMonth();
+                    return (
+                      <Pressable
+                        key={index}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected, disabled }}
+                        accessibilityLabel={candidate.toLocaleDateString(
+                          "es-ES",
+                          { month: "long", year: "numeric" },
+                        )}
+                        disabled={disabled}
+                        onPress={() => {
+                          if (editingMonth === "current") setMonth(candidate);
+                          else setComparison(candidate);
+                          setEditingMonth(null);
+                        }}
+                        style={[
+                          s.monthCell,
+                          selected && { backgroundColor: "#d4f3ec" },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            s.segmentText,
+                            disabled && { color: "#969faa" },
+                            selected && { color: teal },
+                          ]}
+                        >
+                          {candidate.toLocaleDateString("es-ES", {
+                            month: "short",
+                          })}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
+            {((month.getFullYear() === currentYear &&
+              month.getMonth() === today.getMonth()) ||
+              (comparison.getFullYear() === currentYear &&
+                comparison.getMonth() === today.getMonth())) && (
+              <Text style={s.small}>
+                El mes en curso incluye los datos hasta hoy.
+              </Text>
+            )}
+          </>
+        ) : (
+          <>
+            <View style={s.row}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Año anterior"
+                disabled={year <= earliest}
+                onPress={() => setOffset(offset + 1)}
+                style={s.icon}
+              >
+                <ChevronLeft color={year <= earliest ? "#969faa" : teal} />
+              </Pressable>
+              <Text style={s.heading}>
+                {year} vs. {year - 1}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Año siguiente"
+                disabled={!offset}
+                onPress={() => setOffset(offset - 1)}
+                style={s.icon}
+              >
+                <ChevronRight color={!offset ? "#969faa" : teal} />
+              </Pressable>
+            </View>
+            <Text style={[s.small, { textAlign: "center" }]}>
+              {offset === 0
+                ? "Del 1 de enero al " +
+                  current.cutoff.toLocaleDateString("es-ES", {
+                    day: "numeric",
+                    month: "long",
+                  }) +
+                  " de cada año"
+                : "Años completos"}
+            </Text>
+          </>
+        )}
         <View style={[s.row, s.separator]}>
           <Text style={s.metricLabel}>Periodo</Text>
-          <Text style={s.value}>{year}</Text>
-          <Text style={s.value}>{year - 1}</Text>
+          <Text style={[s.value, s.periodValue, { color: teal }]}>
+            {currentLabel}
+          </Text>
+          <Text style={[s.value, s.periodValue, { color: "#70519e" }]}>
+            {previousLabel}
+          </Text>
         </View>
         <Metric
           label="Sesiones registradas"
@@ -135,7 +304,7 @@ export default function ProgressOverview({
             ? "Finaliza un entrenamiento para empezar a ver tus métricas."
             : !before.finished
               ? "Todavía no hay sesiones registradas para comparar con " +
-                (year - 1) +
+                previousLabel +
                 "."
               : "La adherencia cuenta las sesiones obligatorias completadas sobre las previstas hasta el final del periodo."}
         </Text>
@@ -145,9 +314,11 @@ export default function ProgressOverview({
           <Text style={s.heading}>Trabajo por músculo</Text>
           <Text style={s.small}>Series de trabajo por músculo principal</Text>
           <View style={[s.row, { justifyContent: "flex-start", gap: 14 }]}>
-            <Text style={{ color: teal, fontWeight: "700" }}>● {year}</Text>
+            <Text style={{ color: teal, fontWeight: "700" }}>
+              ● {currentLabel}
+            </Text>
             <Text style={{ color: "#70519e", fontWeight: "700" }}>
-              ● {year - 1}
+              ● {previousLabel}
             </Text>
           </View>
           {groupNames.map((name) => (
@@ -157,14 +328,14 @@ export default function ProgressOverview({
                 value={now.groups.get(name) ?? 0}
                 max={scale}
                 color={teal}
-                year={year}
+                year={currentLabel}
                 hasData={!!now.finished}
               />
               <Bar
                 value={before.groups.get(name) ?? 0}
                 max={scale}
                 color="#70519e"
-                year={year - 1}
+                year={previousLabel}
                 hasData={!!before.finished}
               />
             </View>
@@ -205,13 +376,13 @@ export default function ProgressOverview({
             </View>
           )}
           <Metric
-            label={String(year)}
+            label={currentLabel}
             current={
               currentLift ? rounded(currentLift.bestGrams / 1000) + " kg" : "—"
             }
           />
           <Metric
-            label={String(year - 1)}
+            label={previousLabel}
             current={
               previousLift
                 ? rounded(previousLift.bestGrams / 1000) + " kg"
@@ -225,7 +396,7 @@ export default function ProgressOverview({
                 ((currentLift.bestGrams - previousLift.bestGrams) * 100) /
                   previousLift.bestGrams,
               )}{" "}
-              % respecto a {year - 1}
+              % respecto a {previousLabel}
             </Text>
           )}
           <Text style={s.small}>
@@ -248,8 +419,12 @@ function Metric({
   return (
     <View style={s.row}>
       <Text style={s.metricLabel}>{label}</Text>
-      <Text style={s.value}>{current}</Text>
-      {previous !== undefined && <Text style={s.value}>{previous}</Text>}
+      <Text style={[s.value, previous !== undefined && s.periodValue]}>
+        {current}
+      </Text>
+      {previous !== undefined && (
+        <Text style={[s.value, s.periodValue]}>{previous}</Text>
+      )}
     </View>
   );
 }
@@ -263,7 +438,7 @@ function Bar({
   value: number;
   max: number;
   color: string;
-  year: number;
+  year: string;
   hasData: boolean;
 }) {
   return (
@@ -290,6 +465,50 @@ function Bar({
 }
 const s = StyleSheet.create({
   stack: { gap: 14, marginTop: 16 },
+  segment: {
+    flexDirection: "row",
+    backgroundColor: "#e4ecee",
+    padding: 3,
+    borderRadius: 13,
+    gap: 3,
+  },
+  segmentItem: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 11,
+    borderRadius: 10,
+  },
+  segmentActive: { backgroundColor: "white" },
+  segmentText: { fontSize: 14, fontWeight: "600", color: "#535b6b" },
+  monthButton: {
+    flex: 1,
+    minWidth: 0,
+    backgroundColor: "#f5f8f8",
+    borderRadius: 13,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#e3eaeb",
+    gap: 4,
+  },
+  monthName: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#171b26",
+    flexShrink: 1,
+  },
+  monthGrid: { gap: 8 },
+  monthCells: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+  },
+  monthCell: {
+    width: "24%",
+    paddingVertical: 12,
+    borderRadius: 9,
+    alignItems: "center",
+  },
+  periodValue: { width: 78, minWidth: 78, fontSize: 14 },
   row: {
     flexDirection: "row",
     alignItems: "center",

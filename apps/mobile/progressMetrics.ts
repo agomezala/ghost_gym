@@ -43,6 +43,23 @@ export function progressPeriod(year: number, today: Date, yearToDate: boolean) {
   };
 }
 
+export function monthlyProgressPeriod(month: Date, today: Date) {
+  const year = month.getFullYear();
+  const index = month.getMonth();
+  const lastDay = new Date(year, index + 1, 0, 12);
+  const cutoff =
+    lastDay > today &&
+    today.getFullYear() === year &&
+    today.getMonth() === index
+      ? new Date(year, index, today.getDate(), 12)
+      : lastDay;
+  const key = (day: number) =>
+    [year, index + 1, day]
+      .map((part) => String(part).padStart(2, "0"))
+      .join("-");
+  return { year, cutoff, start: key(1), end: key(cutoff.getDate()) };
+}
+
 export function summarizeProgress(
   history: ProgressSource[],
   catalog: readonly Exercise[],
