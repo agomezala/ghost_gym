@@ -3,7 +3,12 @@ import { read, write } from "./sessionStore";
 const key = "gym-ghost:gym:v1";
 export type GymSettings = {
   name: string;
-  location: { latitude: number; longitude: number; accuracy: number } | null;
+  location: {
+    latitude: number;
+    longitude: number;
+    accuracy: number;
+    source?: "manual";
+  } | null;
   radiusMeters: number;
   exitMode: "off" | "ask" | "auto";
   remindAfterTwoHours: boolean;
@@ -48,6 +53,9 @@ export function classifyGymPosition(
   radius: number,
 ) {
   if (
+    !Number.isFinite(location.accuracy) ||
+    location.accuracy < 0 ||
+    location.accuracy > Math.min(75, radius / 2) ||
     !Number.isFinite(point.accuracy) ||
     point.accuracy < 0 ||
     point.accuracy > Math.min(75, radius / 2)
